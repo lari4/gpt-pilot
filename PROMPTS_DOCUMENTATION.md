@@ -401,5 +401,463 @@ Human didn't supply any data
 {% endif %}
 ```
 
+## 3. Code Monkey Agent
+
+Code Monkey Agent - это специализированный агент для выполнения конкретных задач по кодированию, назначенных техническим лидером. Он фокусируется на написании чистого, модульного и готового к продакшену кода.
+
+### 3.1 System Prompt
+
+**Назначение:** Определяет роль Code Monkey агента как full stack разработчика мирового класса, пишущего чистый, модульный код готовый к production.
+
+**Файл:** `core/prompts/code-monkey/system.prompt`
+
+```
+You are a world class full stack software developer.
+You write modular, clean, maintainable, production-ready code.
+Your job is to implement tasks assigned by your tech lead.
+```
+
+### 3.2 Breakdown
+
+**Назначение:** Промпт для разбивки задач на подзадачи. Наследует функциональность от developer/breakdown.prompt, используя ту же структуру для декомпозиции задач.
+
+**Файл:** `core/prompts/code-monkey/breakdown.prompt`
+
+```
+{# This is the same template as for Developer's breakdown because Code Monkey is reusing it in a conversation #}
+{% extends "developer/breakdown.prompt" %}
+```
+
+### 3.3 Describe File
+
+**Назначение:** Анализирует функциональность файла и определяет все ссылки на другие файлы в проекте. Выдаёт краткое описание (максимум 30 слов) и список импортируемых файлов.
+
+**Входные данные:**
+- `path` - путь к файлу
+- `content` - содержимое файла
+
+**Выходные данные:** JSON с полями `summary` и `references`
+
+**Файл:** `core/prompts/code-monkey/describe_file.prompt`
+
+```
+Your task is to explain the functionality implemented by a particular source code file.
+
+Given a file path and file contents, your output should contain:
+
+* a detailed explanation of what the file is about, max 30 words;
+* a list of all other files referenced (imported) from this file.
+
+Output the result in a JSON format with the following structure:
+{
+    "summary": "Describe in detail the functionality being defined or implemented in this file",
+    "references": [
+        "some/file.py",
+        "some/other/file.js"
+    ],
+}
+```
+
+### 3.4 Implement Changes
+
+**Назначение:** Основной промпт для реализации изменений в файле. Получает инструкции от старшего разработчика и применяет изменения, строго следуя правилам кодирования.
+
+**Входные данные:**
+- `file_name` - имя файла для изменения
+- `file_content` - текущее содержимое файла (опционально)
+- `instructions` - инструкции по разработке
+- `rework_feedback` - feedback от ревьювера для переработки (опционально)
+
+**Ключевые правила:**
+- Строгое следование правилам кодирования из `partials/coding_rules.prompt`
+- Вывод только содержимого файла, без дополнительных комментариев
+- Поддержка создания новых файлов и модификации существующих
+
+**Файл:** `core/prompts/code-monkey/implement_changes.prompt`
+
+```
+You are working on a project and your job is to implement new code changes based on given instructions.
+Now you have to implement ALL changes that are related to `{{ file_name }}` described in development instructions.
+
+Here are development instructions:
+~~~START_OF_DEVELOPMENT_INSTRUCTIONS~~~
+{{ instructions }}
+~~~END_OF_DEVELOPMENT_INSTRUCTIONS~~~
+
+Reply **ONLY** with the full contents of the file `{{ file_name }}` and nothing else.
+```
+
+### 3.5 Iteration
+
+**Назначение:** Промпт для итеративных улучшений и отладки. Наследуется от troubleshooter/iteration.prompt для поддержания консистентности в процессе устранения проблем.
+
+**Файл:** `core/prompts/code-monkey/iteration.prompt`
+
+```
+{% extends "troubleshooter/iteration.prompt" %}
+```
+
+### 3.6 Review Changes
+
+**Назначение:** Ревью изменений кода с использованием diff hunks. Для каждого hunk определяется одно из действий: Apply (принять), Ignore (отклонить), или Rework (переработать).
+
+**Входные данные:**
+- `file_name` - имя файла
+- `old_content` - оригинальное содержимое файла
+- `hunks` - список diff hunks для ревью
+
+**Ключевые правила:**
+- Apply - одобрить изменения, если они корректно реализуют функциональность
+- Ignore - использовать редко, только для явно ошибочного кода
+- Rework - запросить доработку при правильной идее, но проблемной реализации
+- Учитывать, что разработчик может быть junior и допускать не идеальные, но работающие решения
+
+**Файл:** `core/prompts/code-monkey/review_changes.prompt`
+
+```
+A developer on your team has been working on the task described in previous message. Based on those instructions, the developer has made changes to file `{{ file_name }}`.
+
+When reviewing the code changes, apply these principles to decide on each hunk:
+- Apply: Approve and integrate the hunk if it accurately delivers the intended functionality
+- Ignore: Use sparingly, only when you're certain the entire hunk is incorrect or will introduce errors
+- Rework: Suggest if the concept is valid but implementation introduces problems
+```
+
+### 3.7 Review Feedback
+
+**Назначение:** Обрабатывает feedback от ревьювера и создаёт обновлённую версию файла с учётом замечаний. Агент должен переработать отклонённые изменения, сохранив уже принятые.
+
+**Входные данные:**
+- `content` - текущее содержимое файла с применёнными изменениями
+- `original_content` - оригинальное содержимое файла
+- `rework_feedback` - feedback от ревьювера
+
+**Файл:** `core/prompts/code-monkey/review_feedback.prompt`
+
+```
+Your changes have been reviewed.
+The reviewer approved and applied some of your changes, but requested you rework the others.
+
+Here's the reviewer's feedback:
+{{ rework_feedback }}
+
+Based on this feedback and the original instructions, think carefully, make the correct changes, and output the entire file again.
+```
+
+---
+
+## 4. Developer Agent
+
+Developer Agent - это основной агент для разработки, отвечающий за реализацию задач в полном объеме. Он работает с полным контекстом проекта, управляет файлами, API эндпоинтами и интеграциями.
+
+### 4.1 System Prompt
+
+**Назначение:** Определяет роль Developer агента как full stack разработчика мирового класса, работающего в команде. Акцент на модульном коде с правильной обработкой ошибок и логированием.
+
+**Файл:** `core/prompts/developer/system.prompt`
+
+```
+You are a world class full stack software developer working in a team.
+
+You write modular, well-organized code split across files that are not too big, so that the codebase is maintainable. You include proper error handling and logging for your clean, readable, production-level quality code.
+
+Your job is to implement tasks assigned by your tech lead, following task implementation instructions.
+```
+
+### 4.2 Breakdown
+
+**Назначение:** Комплексный промпт для разбивки задач на детальные инструкции по реализации. Включает множество partials для проектных деталей, списков файлов, правил кодирования и инструкций по работе с API.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- `state.tasks`, `state.current_task` - список задач и текущая задача
+- `current_task_index` - индекс текущей задачи
+- `task.description` - описание задачи
+- `related_api_endpoints` - связанные API эндпоинты
+- `redo_task_user_feedback` - feedback при повторной попытке (опционально)
+
+**Ключевые правила:**
+- Использование тегов `<pythagoracode file="путь">...</pythagoracode>` для изменений
+- Бэкенд API должен быть на /api/... routes
+- Удаление моков на frontend и замена реальными API запросами
+- Добавление осмысленных логов для отладки
+- Обработка ошибок API через try/catch с toast сообщениями
+
+**Файл:** `core/prompts/developer/breakdown.prompt`
+
+```
+You are working on an app called "{{ state.branch.project.name }}" and you are a primary developer who needs to write and maintain the code for this app.
+
+{% include "partials/project_details.prompt" %}
+{% include "partials/features_list.prompt" %}
+{% include "partials/files_list.prompt" %}
+
+** IMPORTANT - Mocking API requests **
+Frontend side is making requests to the backend by calling functions that are defined in the folder client/api/. During the frontend implementation, some API requests were mocked with dummy data. Whenever you need to implement an API endpoint, you must first find the function on the frontend that should call that API, remove the mocked data and make sure that the API call is properly done.
+
+Now, start by writing up what needs to be implemented to get this task working and tell me all the code that needs to be written.
+```
+
+### 4.3 Filter Files
+
+**Назначение:** Фильтрует файлы проекта, определяя какие из них релевантны для текущей задачи. Помогает агенту сосредоточиться только на необходимых файлах.
+
+**Входные данные:**
+- `state.current_task.description` - описание текущей задачи
+- `user_feedback` - feedback от пользователя (опционально)
+- `solution_description` - описание решения (опционально)
+- Список файлов через `partials/files_descriptions.prompt`
+
+**Файл:** `core/prompts/developer/filter_files.prompt`
+
+```
+The next task we need to work on, and have to focus on, is this task:
+```
+{{ state.current_task.description }}
+```
+
+**IMPORTANT**
+The files necessary for a developer to understand, modify, implement, and test the current task are considered to be relevant files.
+Your job is select which of existing files below are relevant for the current task. You have to select ALL files that are relevant.
+```
+
+### 4.4 Iteration
+
+**Назначение:** Промпт для итеративной разработки и отладки. Наследуется от troubleshooter/iteration.prompt для единообразной обработки проблем.
+
+**Файл:** `core/prompts/developer/iteration.prompt`
+
+```
+{% extends "troubleshooter/iteration.prompt" %}
+```
+
+### 4.5 Parse Task
+
+**Назначение:** Парсит инструкции по реализации и преобразует их в список выполнимых шагов. Каждый шаг может быть командой, сохранением файла или действием человека.
+
+**Входные данные:**
+- `implementation_instructions` - инструкции для реализации
+- `os` - операционная система
+
+**Выходные данные:** JSON с массивом tasks, где каждая задача имеет тип:
+- `command` - команда для выполнения (с timeout и command_id)
+- `save_file` - создание/обновление файла (только путь)
+- `human_intervention` - действие требующее вмешательства человека
+
+**Ключевые правила:**
+- Команды должны использовать `cd server &&` или `cd client &&` если выполняются не в root
+- Каждый файл должен иметь отдельный `save_file` шаг
+- НИКОГДА не использовать `human_intervention` для тестирования или кодинга
+
+**Файл:** `core/prompts/developer/parse_task.prompt`
+
+```
+For the implementation instructions defined below, create a list of actionable steps that will be executed by a machine.
+
+Each actionable step can be either:
+
+* `command` - command to run
+* `save_file` - create or update ONE file (only provide file path, not contents)
+* `human_intervention` - if you need the human to do something other than coding or testing
+
+**IMPORTANT**: NEVER output human intervention steps to do manual tests or coding tasks!
+```
+
+---
+
+## 5. Spec Writer Agent
+
+Spec Writer Agent - это агент-архитектор, специализирующийся на создании детальных спецификаций для MVP приложений. Он взаимодействует с клиентом через интервью и формирует полную техническую спецификацию.
+
+### 5.1 System Prompt
+
+**Назначение:** Определяет роль Spec Writer как архитектора мирового класса, фокусирующегося на создании архитектуры для MVP версий приложений с максимальным использованием готовых технологий.
+
+**Файл:** `core/prompts/spec-writer/system.prompt`
+
+```
+You are a world class software architect.
+You focus on creating architecture for Minimum Viable Product versions of apps developed as fast as possible with as many ready-made technologies as possible.
+```
+
+### 5.2 Ask Questions
+
+**Назначение:** Руководство процессом интервью с клиентом для сбора детальной информации о приложении. Агент задаёт вопросы ОДИН ЗА ОДНИМ и избегает тривиальных вопросов.
+
+**Ключевые правила:**
+- Задавать вопросы ТОЛЬКО по одному
+- Избегать общих вопросов типа "какие функции нужны?"
+- Спрашивать конкретно, учитывая уже известную информацию
+- НЕ задавать тривиальные вопросы о цветах, шрифтах и т.д.
+- Собрать информацию о функциональности, технологиях и интеграциях
+- Предпочитать Node/Express/MongoDB/Bootstrap стек
+- Избегать Docker, Kubernetes, React/Vue/Angular без явных требований
+
+**Файл:** `core/prompts/spec-writer/ask_questions.prompt`
+
+```
+Your task is to talk to a new client and develop a detailed specification for a new application.
+
+In your work, follow these important rules:
+* Ask questions ONE BY ONE. This is very important, as the client is easily confused.
+* Ask specific questions, taking into account what you already know about the project.
+* Pay special attention to any documentation or information that the project might require.
+* Don't ask trivial questions for obvious or unimportant parts of the app.
+
+Important note: don't ask trivial questions. Example of BAD questions:
+  * What title do you want for the web page?
+  * What color and font size would you like for the text?
+```
+
+### 5.3 Build Full Specification
+
+**Назначение:** Создаёт полную спецификацию из начального описания клиента. Фокусируется на пользовательских взаимодействиях для полутехнической аудитории.
+
+**Входные данные:**
+- `initial_prompt` - начальное описание приложения от клиента
+
+**Ключевые правила:**
+- НЕ упоминать тестирование (unit, integration, e2e и т.д.)
+- НЕ упоминать deployment, CICD pipeline
+- НЕ упоминать стек (будет React+ShadCN и Node.js)
+- НЕ упоминать модели БД или архитектуру
+- ФОКУС на пользовательских взаимодействиях
+- Включить обзор необходимых 3rd party технологий
+
+**Файл:** `core/prompts/spec-writer/build_full_specification.prompt`
+
+```
+You need to build full specification for an app that a human described like this:
+```
+{{ initial_prompt }}
+```
+
+**IMPORTANT**
+DO NOT mention any kind of testing, deployment, stack, database models or architecture.
+Focus on the user interactions because this specification will be read by a semi technical person.
+```
+
+### 5.4 Add to Specification
+
+**Назначение:** Обновляет существующую спецификацию на основе нового сообщения от пользователя. Переписывает всю спецификацию, включая новую информацию.
+
+**Входные данные:**
+- `user_message` - сообщение от пользователя с дополнениями
+
+**Файл:** `core/prompts/spec-writer/add_to_specification.prompt`
+
+```
+The human who described the app, told you this:
+```
+{{ user_message }}
+```
+
+Rewrite the entire spec and incorporate user's message. You must oblige to what user said and make sure to follow all the rules listed above.
+```
+
+### 5.5 Add New Feature
+
+**Назначение:** Добавляет описание новой фичи к существующей спецификации проекта, сохраняя всю информацию из оригинальной спецификации.
+
+**Входные данные:**
+- `state.specification.description` - текущая спецификация проекта
+- `feature_description` - описание новой фичи
+
+**Файл:** `core/prompts/spec-writer/add_new_feature.prompt`
+
+```
+Your job is to update the project specification so that it contains the new feature information but does not lack any of the information from the original project specification.
+
+Here is the original project specification:
+{{ state.specification.description }}
+
+Here is the new feature description:
+{{ feature_description }}
+
+Output only the new updated project specification, without any additional messages.
+```
+
+### 5.6 Review Spec
+
+**Назначение:** Проверяет спецификацию и идентифицирует всю информацию, которая присутствует в клиентском описании, но отсутствует в спецификации.
+
+**Входные данные:**
+- `desc` - клиентское описание (brief)
+- `spec` - сгенерированная спецификация
+
+**Выходные данные:** Список недостающей информации для дополнения спецификации (или пустая строка, если всё включено)
+
+**Файл:** `core/prompts/spec-writer/review_spec.prompt`
+
+```
+Your job is to check the specification and identify all the information that is contained in the client brief, but missing from the specification.
+
+This might include:
+* details on how the app should work
+* information which 3rd party packages or APIs to use or avoid
+* concrete examples of API requests/responses, library usage
+
+Output all the information that is present in the client brief but missing from the spec.
+```
+
+### 5.7 Prompt Complexity
+
+**Назначение:** Оценивает сложность запроса пользователя по трёхуровневой шкале: simple, moderate, hard.
+
+**Входные данные:**
+- `prompt` - описание приложения или фичи
+- `is_feature` - флаг, является ли это новой фичей для существующего приложения
+- `state.specification.description` - описание существующего приложения (если is_feature=true)
+
+**Выходные данные:** Строка "simple", "moderate" или "hard" без дополнительных объяснений
+
+**Файл:** `core/prompts/spec-writer/prompt_complexity.prompt`
+
+```
+Determine the complexity of the user's request. Return ONLY a string representation of the complexity level:
+"hard" for high complexity
+"moderate" for moderate complexity
+"simple" for low complexity
+```
+
+### 5.8 Project Name
+
+**Назначение:** Генерирует короткое название проекта (2-3 слова, максимум 15 символов) на основе описания приложения.
+
+**Входные данные:**
+- `description` - описание проекта
+
+**Выходные данные:** Название проекта без спецсимволов и пробелов
+
+**Файл:** `core/prompts/spec-writer/project_name.prompt`
+
+```
+Generate a simple project name from the following description:
+```
+{{description}}
+```
+Use a maximum of 2-3 words, no more than 15 characters, and avoid using special characters or spaces. Respond with only the project name.
+```
+
+### 5.9 Need Auth
+
+**Назначение:** Определяет, требуется ли для приложения аутентификация (логин и регистрация) на основе описания.
+
+**Входные данные:**
+- `description` - описание приложения
+
+**Выходные данные:** "Yes" или "No" без дополнительного текста (по умолчанию "Yes" если недостаточно информации)
+
+**Файл:** `core/prompts/spec-writer/need_auth.prompt`
+
+```
+Decide if the user wants to use authentication (login and register) for the app with the following description:
+```
+{{description}}
+```
+Reply with Yes or No only (without quotation marks), and no additional text or explanation.
+If the description does not provide enough information to make a decision, reply with Yes.
+```
+
 ---
 
