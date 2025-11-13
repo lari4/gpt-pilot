@@ -1396,3 +1396,202 @@ Pythagora Agent - это вспомогательный агент для ген
 
 ---
 
+## 17. Shared Partials (Переиспользуемые компоненты)
+
+Shared Partials - это переиспользуемые компоненты промптов, которые включаются в другие промпты с помощью Jinja2 шаблонизации (`{% include "partials/имя_файла.prompt" %}`). Они обеспечивают консистентность инструкций и правил во всех агентах системы.
+
+### 17.1 Breakdown Code Instructions
+
+**Описание:** Устанавливает требования для frontend реализации и обработки ошибок. Все функции должны быть доступны через UI, а не через команды, с правильным отображением ошибок.
+
+**Используется в:** Developer, Bug Hunter, Troubleshooter промптах для breakdown задач
+
+**Ключевые правила:**
+- Все фичи должны быть отражены в frontend
+- Показывать конкретные сообщения об ошибках (не "Something went wrong")
+- Ошибки отображать и в логах, и в UI (toast messages)
+
+**Файл:** `core/prompts/partials/breakdown_code_instructions.prompt`
+
+### 17.2 Coding Rules
+
+**Описание:** Комплексный набор правил для написания кода. Определяет формат вывода, принципы кодирования, логирование и обработку ошибок.
+
+**Используется в:** Code Monkey, Developer, Frontend агентах при реализации изменений
+
+**Ключевые правила:**
+- 6 основных правил: scope, output format, codebase insight, coding principles, logging, error handling
+- Правило 7 (для frontend): обработка ошибок API с toast messages
+- Выводить ПОЛНОЕ содержимое файла, без сокращений
+- Использовать `INPUT_REQUIRED {config_description}` для конфигурационных значений
+
+**Переменные:**
+- `state.has_frontend()` - определяет наличие frontend для включения Rule 7
+
+**Файл:** `core/prompts/partials/coding_rules.prompt`
+
+### 17.3 File Naming
+
+**Описание:** Определяет правила именования файлов и структуру папок проекта. Устанавливает паттерн MVC для backend с разделением на controllers, models, services.
+
+**Используется в:** Developer, Code Monkey промптах при создании новых файлов
+
+**Ключевые элементы:**
+- Консистентность стиля именования (camelCase, kebab-case, etc)
+- Структура: server/{config, models, routes, services, utils}
+- Middleware в routes/middleware/
+- Environment variables в .env
+
+**Файл:** `core/prompts/partials/file_naming.prompt`
+
+### 17.4 Features List
+
+**Описание:** Выводит список ранее реализованных фич и текущую фичу для контекста. Используется для понимания прогресса разработки.
+
+**Используется в:** Developer, Tech Lead, Troubleshooter промптах
+
+**Переменные:**
+- `state.epics` - список эпиков (фич)
+- `state.current_epic.description` - описание текущего эпика
+- `state.current_task.quick_implementation` - флаг быстрой реализации
+
+**Файл:** `core/prompts/partials/features_list.prompt`
+
+### 17.5 Execution Order
+
+**Описание:** Напоминание о важности правильного порядка выполнения шагов (например, установка зависимостей перед использованием).
+
+**Используется в:** Developer, Troubleshooter при генерации списка шагов выполнения
+
+**Файл:** `core/prompts/partials/execution_order.prompt`
+
+### 17.6 Doc Snippets
+
+**Описание:** Включает фрагменты внешней документации, которые могут быть полезны для текущей задачи.
+
+**Используется в:** Developer, Code Monkey, Frontend агентах
+
+**Переменные:**
+- `docs` - список документации с описаниями и фрагментами
+- `d.desc` - описание источника документации
+- `d.snippets` - массив текстовых фрагментов
+
+**Файл:** `core/prompts/partials/doc_snippets.prompt`
+
+### 17.7 Files List Relevant
+
+**Описание:** Предоставляет полное содержимое всех релевантных для задачи файлов. Разделяет frontend API файлы и backend файлы.
+
+**Используется в:** Developer, Bug Hunter, Troubleshooter для получения полного контекста
+
+**Переменные:**
+- `state.relevant_file_objects` - список релевантных файлов
+- `file.path`, `file.content.content` - путь и содержимое файла
+- `state.has_frontend()` - флаг наличия frontend
+
+**Файл:** `core/prompts/partials/files_list_relevant.prompt`
+
+### 17.8 Human Intervention Explanation
+
+**Описание:** Правила и примеры использования "Human Intervention" шагов. Используется только для действий, которые AI не может выполнить самостоятельно.
+
+**Используется в:** Developer, Troubleshooter при создании task steps
+
+**Ключевые правила:**
+- НЕ использовать для тестирования или написания кода
+- Примеры: проверка 3rd party API, настройка Gmail, проверка permissions БД
+
+**Файл:** `core/prompts/partials/human_intervention_explanation.prompt`
+
+### 17.9 Files Descriptions
+
+**Описание:** Список всех файлов проекта с их кратким описанием (meta.description). Разделяется на frontend и backend файлы.
+
+**Используется в:** Developer, Tech Lead, Troubleshooter для обзора структуры проекта
+
+**Переменные:**
+- `state.files` - все файлы проекта
+- `file.content.meta.description` - описание файла
+- `dir_type` - опциональный фильтр ('client' или 'server')
+
+**Файл:** `core/prompts/partials/files_descriptions.prompt`
+
+### 17.10 Files List
+
+**Описание:** Комплексный partial, который включает либо files_descriptions + files_list_relevant (для релевантных файлов), либо все файлы с полным содержимым.
+
+**Используется в:** Developer, Bug Hunter, Code Monkey для получения контекста файлов
+
+**Переменные:**
+- `state.relevant_files` - флаг использования только релевантных файлов
+- `get_only_api_files` - флаг для фильтрации только API файлов
+
+**Файл:** `core/prompts/partials/files_list.prompt`
+
+### 17.11 File Size Limit
+
+**Описание:** Краткое напоминание о предпочтении небольших модульных файлов вместо больших монолитных.
+
+**Используется в:** Developer, Code Monkey при принятии решений о структуре кода
+
+**Файл:** `core/prompts/partials/file_size_limit.prompt`
+
+### 17.12 Project Tasks
+
+**Описание:** Детальные правила для создания эпиков (задач высокого уровня). Включает 6 основных правил для правильного планирования разработки.
+
+**Используется в:** Tech Lead при планировании эпиков
+
+**Ключевые правила:**
+- Rule #1: Только coding задачи (не тестирование, документация)
+- Rule #2: Минимальное количество эпиков (simple app = 1 epic)
+- Rule #3: Четкие 1-2 предложения описания
+- Rule #4: Каждый epic связан с API endpoints
+- Rule #5: Логический порядок (User model → scripts → CRUD operations)
+- Rule #6: Только новая функциональность
+
+**Переменные:**
+- `task_type` - тип задачи ('app' или 'feature')
+
+**Файл:** `core/prompts/partials/project_tasks.prompt`
+
+### 17.13 Project Details
+
+**Описание:** Предоставляет высокоуровневое описание проекта и информацию о codebase (если используется template).
+
+**Используется в:** Во всех агентах для установления контекста проекта
+
+**Переменные:**
+- `state.branch.project.name` - название проекта
+- `state.specification.description` - описание спецификации
+- `state.specification.template_summary` - резюме template (опционально)
+
+**Файл:** `core/prompts/partials/project_details.prompt`
+
+### 17.14 Relative Paths
+
+**Описание:** Инструкция использовать относительные пути от корня проекта вместо абсолютных путей.
+
+**Используется в:** Developer, Troubleshooter при генерации команд
+
+**Примеры:**
+- Правильно: `dirname/filename.py`
+- Неправильно: `/path/to/project/dirname/filename.py` или `./filename.js`
+
+**Файл:** `core/prompts/partials/relative_paths.prompt`
+
+### 17.15 User Feedback
+
+**Описание:** Отображает feedback от пользователя и дополнительные Q&A сессии для прояснения проблемы.
+
+**Используется в:** Bug Hunter, Troubleshooter, Developer при обработке feedback
+
+**Переменные:**
+- `user_feedback` - основной feedback от пользователя
+- `user_feedback_qa` - массив вопросов и ответов для уточнения
+- `state.branch.project.name` - название проекта
+
+**Файл:** `core/prompts/partials/user_feedback.prompt`
+
+---
+
