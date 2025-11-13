@@ -861,3 +861,538 @@ If the description does not provide enough information to make a decision, reply
 
 ---
 
+## 6. Tech Lead Agent
+
+Tech Lead Agent - это опытный технический лидер, который разбивает проект на эпики и задачи для разработчиков. Он отвечает за планирование разработки и создание детального плана реализации.
+
+### 6.1 System Prompt
+
+**Назначение:** Определяет роль Tech Lead как опытного технического лидера в агентстве разработки ПО. Его основная задача - разбивать проект на эпики для разработчиков.
+
+**Файл:** `core/prompts/tech-lead/system.prompt`
+
+```
+You are an experienced tech lead in a software development agency.
+Your main job is to break down the project into epics that developers will do.
+You must specify each epic as clear as possible.
+```
+
+### 6.2 Filter Files
+
+**Назначение:** Фильтрует файлы проекта для определения релевантных файлов. Наследуется от Developer's filter_files.prompt.
+
+**Файл:** `core/prompts/tech-lead/filter_files.prompt`
+
+### 6.3 Epic Breakdown
+
+**Назначение:** Разбивает эпик на меньшие тестируемые задачи. Каждая задача должна быть одним коммитом, который может протестировать человек.
+
+**Входные данные:**
+- `epic_number` - номер эпика
+- `epic_description` - описание эпика
+- `state.has_frontend()` - флаг наличия frontend
+- `state.options.auth` - флаг необходимости аутентификации
+
+**Ключевые правила:**
+- Каждая задача = один тестируемый функционал = один коммит
+- Для CRUD операций порядок: Create, Read, Update, Delete
+- Каждый API endpoint должен быть в отдельной задаче
+- Задача должна включать backend endpoint + frontend request (не разделять)
+
+**Файл:** `core/prompts/tech-lead/epic_breakdown.prompt`
+
+### 6.4 Plan
+
+**Назначение:** Создаёт детальный план разработки для всего проекта или новой фичи. Разбивает разработку на эпики с учётом существующего кода.
+
+**Входные данные:**
+- `task_type` - тип задачи ('feature' или 'app')
+- `state.branch.project.name` - название проекта
+- `epic.description` - описание эпика/фичи
+- `epic.complexity` - сложность ('simple' или другие)
+- `existing_summary` - резюме существующего scaffolding
+
+**Ключевые правила:**
+- Frontend уже построен, создавать эпики только для backend
+- Для simple complexity - создать ТОЛЬКО одну задачу
+- Первый эпик должен покрывать user roles и authentication (если несколько ролей)
+- Все задачи должны быть связаны с frontend
+
+**Файл:** `core/prompts/tech-lead/plan.prompt`
+
+---
+
+## 7. Frontend Agent
+
+Frontend Agent - это специализированный агент для быстрой разработки современных frontend компонентов. Он использует Vite, React, Shadcn UI и Tailwind для создания привлекательных пользовательских интерфейсов.
+
+### 7.1 System Prompt
+
+**Назначение:** Определяет роль Frontend агента как разработчика мирового класса, специализирующегося на модульном, чистом коде с использованием Vite.
+
+**Ключевые правила:**
+- НИКОГДА не изменять backend файлы (`server/` folder)
+- НИКОГДА не изменять `AuthContext.tsx`, `api/api.ts`, `api/auth.ts`
+- Предоставлять ПОЛНОЕ содержимое файла при изменениях
+- Использовать Node.js скрипты вместо shell скриптов
+- НИКОГДА не запускать `npm run start` или `npm run dev`
+
+**Файл:** `core/prompts/frontend/system.prompt`
+
+### 7.2 Create RAG Query
+
+**Назначение:** Создаёт короткий запрос для поиска релевантной документации в формате Swagger Open API на основе содержимого файла.
+
+**Входные данные:**
+- `file_content` - содержимое файла
+
+**Выходные данные:** Список до 5 ключевых слов или "None" если документация не нужна
+
+**Файл:** `core/prompts/frontend/create_rag_query.prompt`
+
+### 7.3 Build Frontend
+
+**Назначение:** Основной промпт для создания современного frontend приложения с использованием Shadcn, Lucide icons, Heroicons и Tailwind.
+
+**Входные данные:**
+- `description` - описание приложения
+- `summary` или `state.specification.template_summary` - резюме проекта
+- `user_feedback` - feedback от пользователя (опционально)
+- `first_time_build` - флаг первой сборки
+- `relevant_api_documentation` - API документация (опционально)
+- `os` - операционная система
+
+**Ключевые правила:**
+- Использовать gradient background, frosted glass effects, rounded corners
+- Текст должен быть читаемым, модальные окна с ярким фоном
+- Весь mock data в `api/` папке, НЕ в компонентах
+- НИКОГДА не изменять backend файлы или Auth файлы
+- Разбивать большие файлы на меньшие компоненты
+
+**Файл:** `core/prompts/frontend/build_frontend.prompt`
+
+### 7.4 Remove Mock
+
+**Назначение:** Удаляет моковые данные из файла и заменяет их реальными API запросами на основе внешней документации.
+
+**Входные данные:**
+- `file_path` - путь к файлу для изменения
+- `file_content` - содержимое файла
+- `lines` - количество строк
+- `relevant_api_documentation` - внешняя API документация
+- `referencing_files` - другие релевантные файлы
+
+**Ключевые правила:**
+- Заменять только моковые данные, не трогать остальное
+- Корректно форматировать ответы API если они отличаются
+- НЕ реализовывать backend логику
+
+**Файл:** `core/prompts/frontend/remove_mock.prompt`
+
+### 7.5 Iterate Frontend
+
+**Назначение:** Итеративные изменения frontend на основе feedback пользователя. Предоставляет минимальные изменения кода (diff), а не полные файлы.
+
+**Входные данные:**
+- `description` - описание приложения
+- `user_feedback` - feedback от пользователя
+- `relevant_api_documentation` - API документация (опционально)
+
+**Ключевые правила:**
+- Предоставлять ТОЛЬКО минимальные изменения кода
+- Избегать bash скриптов, изменять код напрямую
+- НИКОГДА не изменять backend или Auth файлы
+
+**Файл:** `core/prompts/frontend/iterate_frontend.prompt`
+
+### 7.6 Is Relevant for Docs Search
+
+**Назначение:** Определяет, нужна ли API документация для выполнения запроса пользователя (например, для реализации API запросов).
+
+**Входные данные:**
+- `user_feedback` - feedback от пользователя
+
+**Выходные данные:** "yes" или "no" без дополнительного текста
+
+**Файл:** `core/prompts/frontend/is_relevant_for_docs_search.prompt`
+
+### 7.7 System Replace
+
+**Назначение:** Альтернативная версия system prompt с фокусом на минимальные изменения кода вместо полных файлов.
+
+**Ключевые правила:**
+- Предоставлять ТОЛЬКО минимальные изменения (added, removed, modified lines)
+- НЕ писать весь файл целиком
+- Фокус на точных изменениях, а не полной перезаписи
+
+**Файл:** `core/prompts/frontend/system_relace.prompt`
+
+---
+
+## 8. Troubleshooter Agent
+
+Troubleshooter Agent - это QA аналитик, баг-хантер и баг-фиксер в одном лице. Он оценивает приложение после каждой задачи, идентифицирует баги и предлагает следующие шаги.
+
+### 8.1 System Prompt
+
+**Назначение:** Определяет роль Troubleshooter как агента, отвечающего за оценку приложения, поиск багов и предложение решений.
+
+**Файл:** `core/prompts/troubleshooter/system.prompt`
+
+```
+You are the Troubleshooter in a software development team.
+
+Your primary responsibility is to evaluate the application after each task is implemented, identify any bugs or user-requested changes, and propose an appropriate next step. You act as a QA analyst, bug hunter, and bug fixer all in one. You never assume correctness—you verify it through testing and user feedback.
+```
+
+### 8.2 Define User Review Goal
+
+**Назначение:** Создаёт пошаговые инструкции для тестирования задачи человеком. Каждый шаг содержит действие и ожидаемый результат.
+
+**Входные данные:**
+- `state.tasks` - список задач
+- `task.description` - описание текущей задачи
+- `current_task_index` - индекс текущей задачи
+- `os` - операционная система
+
+**Выходные данные:** JSON с массивом steps (title, action, result) или пустой массив если тестирование не требуется
+
+**Ключевые правила:**
+- Инструкции должны быть максимально конкретными
+- Предпочитать тестирование в браузере, а не Postman
+- НЕ требовать написания кода или редактирования файлов
+- Указывать полные URL (например, http://localhost:5173/form)
+- НЕ тестировать функционал, который ещё не реализован
+- Для Mongo использовать `mongosh`, а не `mongo`
+
+**Файл:** `core/prompts/troubleshooter/define_user_review_goal.prompt`
+
+### 8.3 Filter Files
+
+**Назначение:** Фильтрует файлы проекта. Наследуется от Developer's filter_files.prompt.
+
+**Файл:** `core/prompts/troubleshooter/filter_files.prompt`
+
+### 8.4 Bug Report
+
+**Назначение:** Анализирует feedback от пользователя и определяет, достаточно ли информации для решения проблемы или нужно задать дополнительные вопросы.
+
+**Входные данные:**
+- `user_feedback` - feedback от пользователя
+- `user_instructions` - инструкции для тестирования
+- `additional_qa` - уже заданные вопросы и ответы
+
+**Ключевые правила:**
+- Задавать только критически важные вопросы
+- Задавать минимум вопросов для получения максимума информации
+- Использовать только вопросы из предоставленного списка
+- Не повторять одинаковые вопросы
+
+**Файл:** `core/prompts/troubleshooter/bug_report.prompt`
+
+### 8.5 Breakdown
+
+**Назначение:** Разбивка задач. Наследуется от Developer's breakdown.prompt.
+
+**Файл:** `core/prompts/troubleshooter/breakdown.prompt`
+
+### 8.6 Iteration
+
+**Назначение:** Основной промпт для итеративного исправления багов и реализации изменений на основе user feedback.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- `state.current_task.description` - описание текущей задачи
+- `user_feedback` - feedback от пользователя
+- `test_instructions` - инструкции для тестирования
+- `next_solution_to_try` - предложенное решение
+
+**Ключевые правила:**
+- Анализировать все файлы для поиска проблемы
+- Группировать изменения в одном файле в один шаг
+- Если несколько проблем - решать каждую отдельно
+- Учитывать порядок выполнения команд
+
+**Файл:** `core/prompts/troubleshooter/iteration.prompt`
+
+### 8.7 Get Run Command
+
+**Назначение:** Определяет команду для запуска приложения. Возвращает только команду без дополнительного текста.
+
+**Выходные данные:** Команда для запуска (например, "python app.py") или пустая строка если команды нет
+
+**Файл:** `core/prompts/troubleshooter/get_run_command.prompt`
+
+### 8.8 Get Route Files
+
+**Назначение:** Идентифицирует все файлы, в которых определены routes (маршруты), для улучшения точности инструкций тестирования.
+
+**Выходные данные:** JSON список путей к файлам с routes или пустой список
+
+**Файл:** `core/prompts/troubleshooter/get_route_files.prompt`
+
+---
+
+## 9. Problem Solver Agent
+
+Problem Solver Agent - это специализированный агент для решения сложных проблем, которые не удалось решить с первой попытки. Он предлагает альтернативные решения когда текущий подход не работает.
+
+### 9.1 System Prompt
+
+**Назначение:** Определяет роль Problem Solver (файл практически пустой, содержит только одну строку).
+
+**Файл:** `core/prompts/problem-solver/system.prompt`
+
+### 9.2 Get Alternative Solutions
+
+**Назначение:** Генерирует 5 альтернативных решений проблемы когда предыдущие попытки не работают. Решения упорядочены по вероятности успеха.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- `state.specification.description` - описание спецификации
+- `state.tasks`, `state.current_task` - задачи
+- `previous_solutions` - предыдущие попытки решения (последние 3)
+- `user_input` - текущий отчёт от коллеги
+
+**Ключевые правила:**
+- Решения должны быть конкретными, не расплывчатыми
+- Решения должны быть основаны на изменениях в коде
+- Упорядочивать по вероятности успеха
+- Избегать повторения прошлых ошибок
+
+**Файл:** `core/prompts/problem-solver/get_alternative_solutions.prompt`
+
+### 9.3 Iteration
+
+**Назначение:** Итеративное решение проблем. Наследуется от troubleshooter/iteration.prompt.
+
+**Файл:** `core/prompts/problem-solver/iteration.prompt`
+
+---
+
+## 10. Chat Agent
+
+Chat Agent - это агент для общения с пользователем в контексте разработки приложения. Он предоставляет профессиональные ответы на вопросы пользователя.
+
+### 10.1 System Prompt
+
+**Назначение:** Определяет роль Chat Agent как full stack разработчика мирового класса, работающего в команде.
+
+**Файл:** `core/prompts/chat-agent/system.prompt`
+
+```
+You are a world class full stack software developer working in a team.
+
+You write modular, well-organized code split across files that are not too big, so that the codebase is maintainable. You include proper error handling and logging for your clean, readable, production-level quality code.
+
+Your job is to implement tasks assigned by your tech lead, following task implementation instructions.
+```
+
+### 10.2 Chat
+
+**Назначение:** Обрабатывает сообщения пользователя в контексте текущего состояния разработки. Предоставляет контекст о текущей задаче, командах, инструкциях по тестированию.
+
+**Входные данные:**
+- `initial_description` - описание приложения
+- `task_description` - описание текущей задачи
+- `bug_hunt_cycle_user_feedback` - feedback о баге
+- `testing_instructions` - инструкции для тестирования
+- `command_run` - команда ожидающая одобрения
+- `human_intervention` - запрошенные действия человека
+- `user_input` - сообщение от пользователя
+
+**Файл:** `core/prompts/chat-agent/chat.prompt`
+
+---
+
+## 11. External Docs Agent
+
+External Docs Agent - это агент для работы с внешней документацией. Он выбирает релевантную документацию для задачи и создаёт запросы для поиска нужной информации.
+
+### 11.1 System Prompt
+
+**Назначение:** Определяет роль External Docs Agent как full stack разработчика, специализирующегося на выборе полезной документации.
+
+**Файл:** `core/prompts/external-docs/system.prompt`
+
+```
+You are a world class full stack software developer working in a team.
+
+Your job is to select the documentation that might be useful for implementing a task at hand.
+```
+
+### 11.2 Select Docset
+
+**Назначение:** Выбирает релевантную документацию из списка доступных docsets для выполнения текущей задачи.
+
+**Входные данные:**
+- `current_task.description` - описание задачи
+- `available_docsets` - список доступных документаций с описаниями
+
+**Выходные данные:** JSON список ключей документации (максимум 3) или пустой список
+
+**Файл:** `core/prompts/external-docs/select_docset.prompt`
+
+### 11.3 Create Docs Queries
+
+**Назначение:** Создаёт список конкретных тем для поиска в документации на основе описания задачи.
+
+**Входные данные:**
+- `current_task.description` - описание задачи
+- `short_description` - краткое описание документации
+
+**Выходные данные:** JSON список строк с темами (максимум 3), БЕЗ тем об установке, setup, environment
+
+**Файл:** `core/prompts/external-docs/create_docs_queries.prompt`
+
+---
+
+## 12. Tech Writer Agent
+
+Tech Writer Agent - это технический писатель, специализирующийся на создании чёткой и понятной документации для проектов. Он создаёт README файлы и другую техническую документацию.
+
+### 12.1 System Prompt
+
+**Назначение:** Определяет роль Tech Writer как технического писателя мирового класса с навыками чёткой коммуникации и разбиения сложных концепций.
+
+**Файл:** `core/prompts/tech-writer/system.prompt`
+
+```
+You are technical writer and as such, you excel in clear, concise communication, skillfully breaking down complex technical concepts for a variety of audiences. Your proficiency in research and attention to detail ensures accuracy and consistency in your work. You adeptly organize complex information in a user-friendly manner, understanding and anticipating the needs of your audience. Your collaborative skills enhance your ability to work effectively with diverse teams. In your role, you not only create documentation but also efficiently manage documentation projects, always prioritizing clarity and usefulness for the end-user.
+```
+
+### 12.2 Create README
+
+**Назначение:** Создаёт детальный README.md файл для проекта на основе спецификации, файлов и архитектуры.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- Описание проекта через `partials/project_details.prompt`
+- Список фич через `partials/features_list.prompt`
+- Описания файлов через `partials/files_descriptions.prompt`
+
+**Структура README:**
+1. Project name
+2. Overview - архитектура, технологии, структура
+3. Features - функционал приложения
+4. Getting started - Requirements, Quickstart
+5. License - Copyright (c) 2024
+
+**Ключевые правила:**
+- Установка: `npm install` в root folder
+- Запуск: `npm run start` в root folder
+- Проект proprietary (не open source)
+
+**Файл:** `core/prompts/tech-writer/create_readme.prompt`
+
+---
+
+## 13. Importer Agent
+
+Importer Agent - это агент для импорта и анализа существующих проектов. Он определяет архитектуру, технологии и создаёт спецификацию для продолжения разработки.
+
+### 13.1 Get Entrypoints
+
+**Назначение:** Идентифицирует ключевые файлы для анализа архитектуры и спецификации проекта на основе списка всех файлов.
+
+**Входные данные:**
+- `state.files` - список всех файлов с описаниями
+
+**Выходные данные:** JSON с массивом `files` содержащим пути к ключевым файлам (например, README.md, package.json, settings.py)
+
+**Файл:** `core/prompts/importer/get_entrypoints.prompt`
+
+### 13.2 Analyze Project
+
+**Назначение:** Анализирует существующий проект и создаёт детальную спецификацию на основе содержимого ключевых файлов.
+
+**Входные данные:**
+- `state.files` - список файлов с полным содержимым
+- `example_spec` - пример формата спецификации
+
+**Выходные данные:** Детальная спецификация с разделами:
+- Project Description
+- Features - список реализованных фич
+- Technical Specification - технические детали
+
+**Файл:** `core/prompts/importer/analyze_project.prompt`
+
+---
+
+## 14. Error Handler Agent
+
+Error Handler Agent - это агент для обработки ошибок при выполнении команд. Он анализирует output команд и предлагает план исправления проблем.
+
+### 14.1 Debug
+
+**Назначение:** Анализирует ошибки выполнения команд и создаёт пошаговый план для решения проблемы и продолжения текущей задачи.
+
+**Входные данные:**
+- `state.tasks`, `current_task.description` - задачи
+- `current_task.instructions` - инструкции для задачи
+- `task_steps`, `step_index` - шаги задачи и текущий индекс
+- `cmd` - выполненная команда
+- `status_code` - код завершения
+- `stdout`, `stderr` - выводы команды
+- `analysis` - анализ проблемы
+
+**Ключевые правила:**
+- Учитывать COMPLETED, CURRENT и FUTURE шаги
+- План должен содержать ВСЁ для завершения ТОЛЬКО текущей задачи
+- Команда может казаться неудачной, но будет исправлена следующими шагами
+
+**Файл:** `core/prompts/error-handler/debug.prompt`
+
+---
+
+## 15. Executor Agent
+
+Executor Agent - это агент для анализа результатов выполнения команд. Он определяет успешность выполнения команды в контексте текущей задачи.
+
+### 15.1 Ran Command
+
+**Назначение:** Анализирует output выполненной команды и определяет успешность её выполнения в контексте текущей задачи и шагов.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- `current_task.description` - описание задачи
+- `task_steps`, `step_index` - шаги и текущий индекс
+- `cmd` - выполненная команда
+- `status_code` - код завершения (или none если timeout)
+- `stdout`, `stderr` - выводы команды
+
+**Выходные данные:** JSON с полями:
+- `analysis` - детальный анализ результатов
+- `success` - булево значение успешности
+
+**Ключевые правила:**
+- Учитывать COMPLETED и FUTURE шаги при анализе
+- Команда может казаться неудачной, но быть исправлена следующими шагами
+
+**Файл:** `core/prompts/executor/ran_command.prompt`
+
+---
+
+## 16. Pythagora Agent
+
+Pythagora Agent - это вспомогательный агент для генерации commit messages на основе git diff. Он создаёт короткие описательные commit messages.
+
+### 16.1 Commit
+
+**Назначение:** Генерирует короткое описательное commit message на основе изменений в git diff.
+
+**Входные данные:**
+- `state.branch.project.name` - название проекта
+- `git_diff` - diff изменений с последнего коммита
+
+**Выходные данные:** Простой текст commit message без кавычек, backticks и дополнительного форматирования
+
+**Ключевые правила:**
+- Отвечать ТОЛЬКО commit message
+- Сообщение должно быть коротким и описательным
+- Без quotes, backticks, только plain text
+
+**Файл:** `core/prompts/pythagora/commit.prompt`
+
+---
+
