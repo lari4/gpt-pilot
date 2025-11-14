@@ -1781,3 +1781,1280 @@ bug_fix_steps = [
 
 ---
 
+## Пайплайн 3: Поиск и исправление багов (Bug Hunting & Fixing)
+
+Этот пайплайн активируется когда Troubleshooter обнаруживает баг во время тестирования задачи. В отличие от Pipeline 2, где тестирование проходит успешно, здесь требуется детальный анализ проблемы, поиск корневой причины и итеративное исправление.
+
+### ASCII диаграмма
+
+```
+    Баг обнаружен при тестировании
+    (Troubleshooter получил bug report)
+            ↓
+    ┌───────────────────┐
+    │  Troubleshooter   │  Анализ bug report
+    │  Bug Report       │  Нужны уточнения?
+    └─────────┬─────────┘
+              ↓
+         ┌────┴────┐
+         ↓ НЕТ     ↓ ДА
+    ┌─────────┐  ┌──────────────┐
+    │ Continue│  │  HumanInput  │
+    └────┬────┘  │  Доп.вопросы │
+         │       └──────┬───────┘
+         │              │
+         └──────┬───────┘
+                ↓
+    ┌───────────────────┐
+    │    BugHunter      │  Анализ корня проблемы
+    │    Iteration      │  Определение решения
+    └─────────┬─────────┘
+              ↓
+         ┌────┴──────────┐
+         ↓               ↓
+    ┌─────────────┐  ┌──────────────┐
+    │ Добавить    │  │ Исправить    │
+    │ логи        │  │ баг          │
+    └──────┬──────┘  └──────┬───────┘
+           ↓                ↓
+    ┌─────────────┐  ┌──────────────┐
+    │ CodeMonkey  │  │  CodeMonkey  │
+    │ добавляет   │  │  реализует   │
+    │ логи        │  │  fix         │
+    └──────┬──────┘  └──────┬───────┘
+           ↓                ↓
+    ┌─────────────┐  ┌──────────────┐
+    │  Executor   │  │  Executor    │
+    │  запускает  │  │  запускает   │
+    └──────┬──────┘  └──────┬───────┘
+           ↓                ↓
+    ┌─────────────┐         │
+    │ Пользователь│         │
+    │ предоставляет│         │
+    │ output логов│         │
+    └──────┬──────┘         │
+           ↓                │
+    ┌─────────────┐         │
+    │  BugHunter  │         │
+    │  анализ     │         │
+    │  логов      │         │
+    └──────┬──────┘         │
+           │                │
+           └────────┬───────┘
+                    ↓
+            ┌───────────────┐
+            │Troubleshooter │  Повторное тестирование
+            └───────┬───────┘
+                    ↓
+            ┌───────────────┐
+            │ Исправлено?   │
+            └───┬───────┬───┘
+                ↓ НЕТ   ↓ ДА
+        ┌───────────┐  ┌──────────────┐
+        │ Iteration │  │   SUCCESS    │
+        │ count < 3?│  │ Task Complete│
+        └─────┬─────┘  └──────────────┘
+              ↓
+         ┌────┴────┐
+         ↓ ДА      ↓ НЕТ
+    ┌─────────┐  ┌──────────────┐
+    │ Вернуться│  │ ProblemSolver│
+    │ к BugHunter  │ Эскалация   │
+    └─────────┘  └──────────────┘
+```
+
+### Описание
+
+Pipeline 3 активируется в следующих ситуациях:
+
+1. **Пользователь сообщает о баге** - После тестирования задачи Troubleshooter получает feedback о проблеме
+2. **Тесты не проходят** - Автоматизированные тесты показывают ошибки
+3. **Неожиданное поведение** - Функциональность работает не так, как ожидалось
+4. **Ошибки в runtime** - Приложение падает или выдает исключения
+
+Этот пайплайн отличается от стандартного цикла разработки (Pipeline 2) тем, что:
+- Фокусируется на **диагностике** проблемы, а не на реализации новой функциональности
+- Использует **итеративный подход** с добавлением логов для сбора информации
+- Имеет **ограничение на количество попыток** (максимум 3 итерации)
+- Может **эскалироваться к ProblemSolver** при неудаче
+
+### Этапы
+
+#### 3.1. Troubleshooter - Анализ bug report
+
+**Назначение:** Первичный анализ bug report от пользователя и определение необходимости дополнительной информации.
+
+**Используемые промпты:**
+- `troubleshooter/system.prompt` - Роль QA analyst / bug hunter / bug fixer
+- `troubleshooter/bug_report.prompt` - Анализ feedback и определение нужны ли уточнения
+
+**Входные данные:**
+```python
+{
+    "current_task": {
+        "id": 5,
+        "description": "Add user profile page",
+        "status": "in_progress"
+    },
+    "user_feedback": "Profile page shows 'Loading...' forever, data doesn't load",
+    "test_instructions": [
+        {"title": "Проверка отображения страницы профиля", "steps": [...]}
+    ],
+    "completed_steps": [...],  # Все выполненные шаги задачи
+    "relevant_files": [...]     # Файлы связанные с задачей
+}
+```
+
+**Выходные данные:**
+```python
+bug_analysis = {
+    "needs_more_info": True/False,
+    "questions": [
+        "Какое сообщение об ошибке вы видите в консоли браузера?",
+        "Открыта ли Network вкладка в DevTools? Какой статус у запроса к /api/user/profile?",
+        "Авторизованы ли вы в системе? Есть ли токен в localStorage?"
+    ],
+    "suspected_cause": "Likely authentication or CORS issue",
+    "severity": "high"  # low, medium, high, critical
+}
+```
+
+**Передача данных:**
+```python
+# Если нужна дополнительная информация
+if bug_analysis.needs_more_info:
+    → HumanInput.ask_questions(bug_analysis.questions)
+    # Получить ответы от пользователя
+    user_answers = await wait_for_user_input()
+    # Добавить в контекст
+    next_state.user_feedback_qa = user_answers
+    → BugHunter (с дополнительным контекстом)
+
+# Если информации достаточно
+else:
+    → BugHunter.find_root_cause(bug_analysis)
+```
+
+#### 3.2. BugHunter - Поиск корня проблемы
+
+**Назначение:** Детальный анализ проблемы, определение корневой причины и выбор стратегии исправления: добавить логи для сбора информации или сразу исправить баг.
+
+**Используемые промпты:**
+- `bug-hunter/system.prompt` - Роль bug hunter / debugger
+- `bug-hunter/iteration.prompt` - Основной промпт для итеративного поиска и исправления
+- `bug-hunter/find_solution.prompt` - Определение решения на основе анализа
+- `developer/filter_files.prompt` - Фильтрация релевантных файлов (наследуется от Developer)
+
+**Входные данные:**
+```python
+{
+    "bug_description": user_feedback,
+    "user_feedback_qa": {...},  # Дополнительные ответы (если есть)
+    "current_task": {...},
+    "completed_steps": [...],
+    "relevant_files": [...],
+    "previous_iterations": [],  # История попыток исправления
+    "iteration_count": 0
+}
+```
+
+**Анализ и принятие решения:**
+```python
+bug_hunter_analysis = {
+    "root_cause": "The fetch request in ProfilePage.jsx is missing proper error handling",
+    "affected_files": [
+        "client/src/pages/ProfilePage.jsx",
+        "server/routes/profile.js"
+    ],
+    "strategy": "add_logs" или "fix_directly",
+    "confidence": 0.7,  # 0.0 - 1.0
+    "reasoning": "Need to see actual error from API call to determine if it's CORS, auth, or server error"
+}
+
+# Критерии выбора стратегии:
+if bug_hunter_analysis.confidence < 0.6:
+    strategy = "add_logs"  # Недостаточно информации, нужны логи
+elif bug_hunter_analysis.root_cause is clear:
+    strategy = "fix_directly"  # Проблема понятна, можно исправлять
+else:
+    strategy = "add_logs"  # По умолчанию - сначала логи
+```
+
+**Выходные данные - Стратегия 1: Добавление логов**
+```python
+add_logs_plan = {
+    "strategy": "add_logs",
+    "logs_to_add": [
+        {
+            "file": "client/src/pages/ProfilePage.jsx",
+            "location": "fetch error handler",
+            "log_statement": "console.error('Profile fetch failed:', err.message, err.response)"
+        },
+        {
+            "file": "server/routes/profile.js",
+            "location": "profile endpoint start",
+            "log_statement": "console.log('Profile request from user:', req.user.id)"
+        }
+    ],
+    "instructions_for_user": "После запуска приложения, откройте профиль и скопируйте логи из консоли браузера и терминала сервера",
+    "expected_information": "Точный текст ошибки и статус код HTTP запроса"
+}
+
+→ CodeMonkey для добавления логов
+→ Executor для запуска приложения (если нужно)
+→ HumanInput для получения output логов от пользователя
+→ Возврат к BugHunter с полученными логами
+```
+
+**Выходные данные - Стратегия 2: Прямое исправление**
+```python
+fix_directly_plan = {
+    "strategy": "fix_directly",
+    "root_cause": "Missing error handling in fetch call",
+    "solution": "Add .catch() handler and display error message to user",
+    "files_to_modify": [
+        {
+            "path": "client/src/pages/ProfilePage.jsx",
+            "changes": """
+            Add error state and proper error handling:
+            - useState for error state
+            - .catch() in fetch call
+            - Display error message in UI
+            """
+        }
+    ],
+    "test_after_fix": "Refresh profile page and check that error is displayed properly"
+}
+
+→ CodeMonkey для реализации исправления
+→ Executor для применения изменений
+→ Troubleshooter для повторного тестирования
+```
+
+**Передача данных:**
+```python
+next_state.current_iteration = {
+    "iteration_number": iteration_count + 1,
+    "strategy": bug_hunter_analysis.strategy,
+    "plan": add_logs_plan или fix_directly_plan,
+    "timestamp": now()
+}
+
+if strategy == "add_logs":
+    next_state.awaiting_log_output = True
+    → CodeMonkey.implement_changes(add_logs_plan)
+elif strategy == "fix_directly":
+    → CodeMonkey.implement_changes(fix_directly_plan)
+```
+
+#### 3.3. Добавление логов (если нужно)
+
+**Назначение:** Когда корневая причина бага неочевидна, добавляются диагностические логи для сбора информации.
+
+**Процесс:**
+```
+BugHunter определил: нужны логи
+        ↓
+┌────────────────────────────────────┐
+│  CodeMonkey                         │
+│  - Добавить console.log/console.error │
+│  - Добавить debug вывод в backend   │
+│  - Сохранить модифицированные файлы │
+└────────────┬───────────────────────┘
+             ↓
+┌────────────────────────────────────┐
+│  Executor (опционально)             │
+│  - Перезапустить сервер             │
+│  - Перезапустить фронтенд           │
+└────────────┬───────────────────────┘
+             ↓
+┌────────────────────────────────────┐
+│  HumanInput                         │
+│  - Инструкции пользователю          │
+│  - "Откройте профиль и скопируйте   │
+│    логи из консоли"                 │
+└────────────┬───────────────────────┘
+             ↓
+┌────────────────────────────────────┐
+│  Пользователь предоставляет логи    │
+│  - Output из browser console        │
+│  - Output из server terminal        │
+│  - Screenshots (опционально)        │
+└────────────┬───────────────────────┘
+             ↓
+┌────────────────────────────────────┐
+│  Возврат к BugHunter                │
+│  - Анализ полученных логов          │
+│  - Теперь достаточно информации     │
+│  - Определение точного решения      │
+└────────────────────────────────────┘
+```
+
+**Пример добавления логов:**
+```python
+# Оригинальный код с багом
+original_code = """
+useEffect(() => {
+    fetch('/api/user/profile', {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(res => res.json())
+    .then(data => setUser(data));
+}, []);
+"""
+
+# Код с добавленными логами
+code_with_logs = """
+useEffect(() => {
+    console.log('[DEBUG] Fetching profile, token:', localStorage.getItem('token'));
+
+    fetch('/api/user/profile', {
+        headers: {
+            'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+    })
+    .then(res => {
+        console.log('[DEBUG] Profile response status:', res.status);
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+        }
+        return res.json();
+    })
+    .then(data => {
+        console.log('[DEBUG] Profile data received:', data);
+        setUser(data);
+    })
+    .catch(err => {
+        console.error('[ERROR] Profile fetch failed:', err.message);
+        console.error('[ERROR] Full error:', err);
+    });
+}, []);
+"""
+
+# Пользователь запускает и предоставляет логи:
+user_log_output = """
+[DEBUG] Fetching profile, token: null
+[ERROR] Profile fetch failed: HTTP 401: Unauthorized
+[ERROR] Full error: Error: HTTP 401: Unauthorized
+"""
+
+# BugHunter анализирует логи:
+log_analysis = {
+    "finding": "Token is null - user is not authenticated",
+    "root_cause": "localStorage.getItem('token') returns null",
+    "solution": "Add redirect to /login if no token exists"
+}
+
+→ Теперь можно исправить баг
+```
+
+**Состояние во время ожидания логов:**
+```python
+next_state.current_iteration = {
+    "iteration_number": 1,
+    "strategy": "add_logs",
+    "awaiting_log_output": True,
+    "logs_added_to_files": [
+        "client/src/pages/ProfilePage.jsx",
+        "server/routes/profile.js"
+    ],
+    "instructions_sent_to_user": "Откройте профиль и скопируйте логи..."
+}
+```
+
+#### 3.4. Исправление бага
+
+**Назначение:** Реализация исправления после того, как корневая причина определена (либо сразу, либо после анализа логов).
+
+**Используемые промпты:**
+- `code-monkey/implement_changes.prompt` - Реализация исправления
+- `code-monkey/review_changes.prompt` - Ревью изменений
+- `executor/ran_command.prompt` - Анализ результата выполнения (если нужны команды)
+
+**Входные данные:**
+```python
+{
+    "bug_fix_plan": {
+        "root_cause": "localStorage.getItem('token') returns null",
+        "solution": "Add authentication check and redirect to login",
+        "files_to_modify": ["client/src/pages/ProfilePage.jsx"]
+    },
+    "log_analysis": {...},  # Если были логи
+    "current_iteration": {...}
+}
+```
+
+**Процесс реализации:**
+```python
+# 1. BugHunter создает детальные инструкции
+fix_instructions = """
+Modify ProfilePage.jsx:
+
+1. Add redirect logic before fetching profile:
+   - Check if token exists in localStorage
+   - If no token: navigate('/login')
+   - If token exists: proceed with fetch
+
+2. Add error handling for fetch:
+   - Catch 401 errors specifically
+   - Clear invalid token from localStorage
+   - Redirect to login
+
+3. Add user-friendly error message:
+   - Display error if fetch fails
+   - Show retry button
+"""
+
+# 2. CodeMonkey реализует исправление
+→ CodeMonkey.implement_changes(
+    file_path="client/src/pages/ProfilePage.jsx",
+    instructions=fix_instructions,
+    mode="modify"
+)
+
+# 3. CodeMonkey возвращает исправленный код
+fixed_code = """
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+function ProfilePage() {
+    const [user, setUser] = useState(null);
+    const [error, setError] = useState(null);
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        // Check authentication before fetching
+        const token = localStorage.getItem('token');
+        if (!token) {
+            navigate('/login');
+            return;
+        }
+
+        fetch('/api/user/profile', {
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        })
+        .then(res => {
+            if (res.status === 401) {
+                // Invalid token
+                localStorage.removeItem('token');
+                navigate('/login');
+                throw new Error('Authentication failed');
+            }
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+            }
+            return res.json();
+        })
+        .then(data => setUser(data))
+        .catch(err => {
+            console.error('Profile fetch error:', err);
+            setError(err.message);
+        });
+    }, [navigate]);
+
+    if (error) {
+        return (
+            <div className="error">
+                <p>Error loading profile: {error}</p>
+                <button onClick={() => window.location.reload()}>Retry</button>
+            </div>
+        );
+    }
+
+    if (!user) return <div>Loading...</div>;
+
+    return (
+        <div className="profile">
+            <h1>Profile</h1>
+            <p>Email: {user.email}</p>
+            <p>Name: {user.name}</p>
+        </div>
+    );
+}
+
+export default ProfilePage;
+"""
+
+# 4. Executor выполняет необходимые команды (если нужно)
+if requires_restart:
+    → Executor.run_command("npm run dev")
+
+# 5. Сохранение состояния
+next_state.current_iteration.fix_applied = True
+next_state.current_iteration.modified_files = ["client/src/pages/ProfilePage.jsx"]
+```
+
+**Передача данных:**
+```python
+# После применения исправления
+next_state.current_task.iterations.append({
+    "iteration_number": 1,
+    "strategy": "fix_directly" или "fix_after_logs",
+    "fix_applied": True,
+    "modified_files": [...],
+    "awaiting_test": True
+})
+
+→ Troubleshooter для повторного тестирования
+```
+
+#### 3.5. Повторное тестирование
+
+**Назначение:** Верификация что баг исправлен после применения изменений.
+
+**Процесс:**
+```python
+# Troubleshooter создает тестовые инструкции (те же или обновленные)
+retest_instructions = {
+    "instruction": "Повторите шаги тестирования из оригинального bug report",
+    "focus_on": "Убедитесь что профиль загружается корректно при наличии валидного токена",
+    "additional_checks": [
+        "Проверьте редирект на /login если нет токена",
+        "Проверьте отображение ошибки если сервер недоступен"
+    ]
+}
+
+→ Отправить пользователю для тестирования
+
+# Пользователь тестирует
+user_retest_feedback = "Now it works! Redirects to login when not authenticated, and shows profile when logged in."
+
+# Troubleshooter анализирует feedback
+retest_result = {
+    "bug_fixed": True,
+    "additional_issues": []
+}
+```
+
+**Сценарии после тестирования:**
+
+**Сценарий 1: Баг исправлен ✓**
+```python
+if retest_result.bug_fixed and not retest_result.additional_issues:
+    # Успех!
+    next_state.current_task.status = "done"
+    next_state.current_task.bug_fixed = True
+    next_state.current_task.total_iterations = len(iterations)
+
+    # Коммит изменений
+    git_commit_message = f"Fix: {original_bug_description}\n\nIterations: {total_iterations}"
+    → Git.commit(message=git_commit_message)
+
+    # Переход к следующей задаче
+    → Следующая задача или эпик (как в Pipeline 2)
+```
+
+**Сценарий 2: Баг не исправлен, итерация < 3**
+```python
+if not retest_result.bug_fixed and iteration_count < 3:
+    # Продолжаем попытки
+    next_state.current_iteration.result = "still_failing"
+    next_state.current_task.iteration_count += 1
+
+    # Обновляем контекст для следующей попытки
+    updated_context = {
+        "previous_attempts": [iter.solution_tried for iter in iterations],
+        "what_didnt_work": [iter.result for iter in iterations],
+        "new_feedback": user_retest_feedback
+    }
+
+    → BugHunter.iteration(updated_context)  # Возврат к 3.2
+```
+
+**Сценарий 3: Баг не исправлен, итерация >= 3**
+```python
+if not retest_result.bug_fixed and iteration_count >= 3:
+    # Эскалация к ProblemSolver
+    → ProblemSolver (см. 3.6)
+```
+
+**Отслеживание прогресса:**
+```python
+iteration_history = [
+    {
+        "iteration": 1,
+        "strategy": "add_logs",
+        "result": "identified_root_cause",
+        "finding": "Token is null"
+    },
+    {
+        "iteration": 2,
+        "strategy": "fix_directly",
+        "result": "still_failing",
+        "feedback": "Still shows loading forever"
+    },
+    {
+        "iteration": 3,
+        "strategy": "fix_directly",
+        "result": "fixed",
+        "feedback": "Now it works!"
+    }
+]
+```
+
+#### 3.6. Эскалация к ProblemSolver
+
+**Назначение:** Когда BugHunter не может исправить баг после 3 итераций, проблема эскалируется к ProblemSolver для поиска альтернативных решений.
+
+**Условия эскалации:**
+```python
+def should_escalate_to_problem_solver():
+    return (
+        iteration_count >= 3 and
+        not bug_fixed and
+        all(iter.result in ["still_failing", "partially_fixed"] for iter in iterations)
+    )
+```
+
+**Используемые промпты:**
+- `problem-solver/system.prompt` - Роль архитектора решения проблем
+- `problem-solver/find_alternative.prompt` - Поиск альтернативных подходов
+- `problem-solver/simplify_requirements.prompt` - Упрощение требований (если нужно)
+
+**Входные данные для ProblemSolver:**
+```python
+problem_context = {
+    "original_task": {
+        "id": 5,
+        "description": "Add user profile page"
+    },
+    "bug_description": "Profile page shows 'Loading...' forever",
+    "iterations_attempted": 3,
+    "attempted_solutions": [
+        "Added error handling to fetch call",
+        "Fixed CORS configuration",
+        "Changed authentication middleware"
+    ],
+    "results": [
+        "still_failing",
+        "still_failing",
+        "still_failing"
+    ],
+    "all_feedback": [...],
+    "modified_files": [...],
+    "current_architecture": {...}
+}
+```
+
+**Выходные данные от ProblemSolver:**
+```python
+alternative_solutions = {
+    "analysis": "The issue is likely architectural - token management is fragmented",
+    "root_problem": "No centralized authentication context",
+    "proposed_solutions": [
+        {
+            "approach": "Refactor to use React Context for auth state",
+            "complexity": "medium",
+            "risk": "low",
+            "estimated_effort": "1 hour",
+            "benefits": "Centralized auth, easier debugging"
+        },
+        {
+            "approach": "Use axios interceptor instead of manual fetch",
+            "complexity": "low",
+            "risk": "low",
+            "estimated_effort": "30 minutes",
+            "benefits": "Automatic token handling, better error handling"
+        },
+        {
+            "approach": "Simplify: Use server-side rendering for profile",
+            "complexity": "high",
+            "risk": "medium",
+            "estimated_effort": "2 hours",
+            "benefits": "No client-side auth issues"
+        }
+    ],
+    "recommended": 1  # Index of recommended solution
+}
+
+→ Отправить пользователю для выбора подхода
+```
+
+**Процесс после эскалации:**
+```python
+# 1. Пользователь выбирает решение
+user_choice = alternative_solutions.proposed_solutions[1]  # axios interceptor
+
+# 2. Создается новая подзадача
+subtask = {
+    "id": "5.1",
+    "parent_task_id": 5,
+    "description": "Refactor authentication to use axios interceptor",
+    "type": "bug_fix_refactor",
+    "priority": "high"
+}
+
+# 3. Переход к стандартному циклу разработки
+next_state.current_task = subtask
+→ Developer для разбивки подзадачи
+→ CodeMonkey для реализации
+→ Troubleshooter для тестирования
+
+# 4. После успешного выполнения подзадачи - возврат к оригинальной задаче
+if subtask.status == "done":
+    next_state.current_task = original_task
+    → Troubleshooter для повторного тестирования оригинальной функциональности
+```
+
+**Альтернатива: Упрощение требований**
+```python
+# Если все технические решения не работают, можно упростить требования
+simplified_approach = {
+    "original_requirement": "Real-time profile page with authentication",
+    "simplified_requirement": "Profile page without real-time updates, using session-based auth",
+    "trade_offs": "Less dynamic, but more reliable",
+    "user_consultation_required": True
+}
+
+→ HumanInput для консультации с пользователем
+→ Если пользователь согласен: обновить спецификацию и продолжить
+→ Если пользователь не согласен: рассмотреть другие альтернативы
+```
+
+### Пример потока данных
+
+Рассмотрим полный цикл bug hunting от обнаружения до исправления.
+
+**Начальное состояние: Баг обнаружен**
+```python
+initial_bug_state = {
+    "current_task": {
+        "id": 8,
+        "description": "Implement shopping cart functionality",
+        "status": "testing",
+        "steps_completed": True
+    },
+    "user_feedback": "When I add items to cart, the total price shows NaN",
+    "test_instructions": [
+        {
+            "title": "Тест добавления товаров в корзину",
+            "steps": [
+                "1. Откройте страницу товаров",
+                "2. Нажмите 'Add to Cart' на нескольких товарах",
+                "3. Откройте корзину",
+                "4. Проверьте отображение цены"
+            ],
+            "expected": "Total price должна показывать сумму всех товаров"
+        }
+    ]
+}
+```
+
+**Этап 1: Troubleshooter - Анализ (3.1)**
+```python
+# Troubleshooter анализирует bug report
+troubleshooter_analysis = {
+    "needs_more_info": True,
+    "questions": [
+        "Все товары показывают NaN или только некоторые?",
+        "Какие товары вы добавляли? Можете указать их названия?",
+        "Что показывается в консоли браузера (F12)?",
+        "Правильно ли отображаются индивидуальные цены товаров?"
+    ],
+    "suspected_cause": "Price calculation or type conversion issue",
+    "severity": "high"
+}
+
+→ HumanInput.ask_questions(questions)
+
+# Пользователь отвечает
+user_answers = {
+    "q1": "Все товары показывают NaN",
+    "q2": "Добавлял 'Laptop' ($999) и 'Mouse' ($29)",
+    "q3": "Console: 'Warning: Received NaN for price calculation'",
+    "q4": "Индивидуальные цены показываются правильно"
+}
+
+next_state.user_feedback_qa = user_answers
+```
+
+**Этап 2: BugHunter - Первая итерация (3.2)**
+```python
+# BugHunter анализирует с дополнительным контекстом
+bughunter_iteration_1 = {
+    "iteration": 1,
+    "analysis": "Individual prices display correctly but total shows NaN - indicates problem in sum calculation",
+    "suspected_files": [
+        "client/src/components/Cart.jsx",
+        "client/src/utils/cartCalculations.js"
+    ],
+    "confidence": 0.5,  # Недостаточно для прямого исправления
+    "strategy": "add_logs",
+    "logs_to_add": [
+        {
+            "file": "client/src/components/Cart.jsx",
+            "location": "Before total calculation",
+            "code": "console.log('Cart items:', cartItems.map(i => ({name: i.name, price: i.price, type: typeof i.price})))"
+        },
+        {
+            "file": "client/src/utils/cartCalculations.js",
+            "location": "calculateTotal function",
+            "code": "console.log('Calculating total for:', items); console.log('Result:', total);"
+        }
+    ]
+}
+
+→ CodeMonkey для добавления логов
+```
+
+**Этап 3: Добавление логов (3.3)**
+```python
+# CodeMonkey добавляет логи в файлы
+modified_cart_component = """
+// client/src/components/Cart.jsx
+function Cart() {
+    const { cartItems } = useCart();
+
+    // ADDED: Debug logging
+    console.log('Cart items:', cartItems.map(i => ({
+        name: i.name,
+        price: i.price,
+        type: typeof i.price
+    })));
+
+    const total = calculateTotal(cartItems);
+    console.log('Calculated total:', total, 'type:', typeof total);
+
+    return (
+        <div className="cart">
+            <h2>Shopping Cart</h2>
+            {cartItems.map(item => (
+                <CartItem key={item.id} item={item} />
+            ))}
+            <div className="total">Total: ${total}</div>
+        </div>
+    );
+}
+"""
+
+modified_calculations = """
+// client/src/utils/cartCalculations.js
+export function calculateTotal(items) {
+    console.log('[DEBUG] calculateTotal input:', items);
+
+    const total = items.reduce((sum, item) => {
+        console.log('[DEBUG] Adding:', sum, '+', item.price, '=', sum + item.price);
+        return sum + item.price;
+    }, 0);
+
+    console.log('[DEBUG] calculateTotal result:', total);
+    return total;
+}
+"""
+
+→ Executor для перезапуска (если нужно)
+→ HumanInput для получения логов
+```
+
+**Этап 4: Получение логов от пользователя (3.3)**
+```python
+# Пользователь предоставляет output консоли
+user_log_output = """
+Cart items: [
+  {name: 'Laptop', price: '999', type: 'string'},
+  {name: 'Mouse', price: '29', type: 'string'}
+]
+[DEBUG] calculateTotal input: [{price: '999'}, {price: '29'}]
+[DEBUG] Adding: 0 + '999' = '0999'
+[DEBUG] Adding: '0999' + '29' = '099929'
+[DEBUG] calculateTotal result: '099929'
+Calculated total: '099929' type: string
+Warning: Received NaN for price calculation
+"""
+
+# Ага! Проблема найдена
+next_state.log_analysis = {
+    "finding": "Prices are stored as strings, not numbers",
+    "root_cause": "String concatenation instead of numeric addition",
+    "location": "Database or API returns prices as strings"
+}
+```
+
+**Этап 5: BugHunter - Вторая итерация с исправлением (3.4)**
+```python
+# Теперь BugHunter знает точную проблему
+bughunter_iteration_2 = {
+    "iteration": 2,
+    "strategy": "fix_directly",
+    "confidence": 1.0,  # Полная уверенность
+    "root_cause": "Prices are strings, need to convert to numbers before calculation",
+    "solution": "Parse prices to numbers in calculateTotal function",
+    "files_to_modify": ["client/src/utils/cartCalculations.js"]
+}
+
+# CodeMonkey реализует исправление
+fixed_calculations = """
+// client/src/utils/cartCalculations.js
+export function calculateTotal(items) {
+    const total = items.reduce((sum, item) => {
+        // FIX: Convert string price to number
+        const price = parseFloat(item.price);
+
+        // Validate that price is a valid number
+        if (isNaN(price)) {
+            console.warn(`Invalid price for item:`, item);
+            return sum;
+        }
+
+        return sum + price;
+    }, 0);
+
+    // Return with 2 decimal places
+    return Math.round(total * 100) / 100;
+}
+"""
+
+next_state.current_iteration.fix_applied = True
+next_state.current_iteration.modified_files = ["client/src/utils/cartCalculations.js"]
+```
+
+**Этап 6: Troubleshooter - Повторное тестирование (3.5)**
+```python
+# Troubleshooter запрашивает повторное тестирование
+retest_instructions = {
+    "instruction": "Повторите оригинальные шаги тестирования",
+    "steps": [
+        "1. Очистите корзину",
+        "2. Добавьте 'Laptop' ($999)",
+        "3. Добавьте 'Mouse' ($29)",
+        "4. Откройте корзину",
+        "5. Проверьте что Total показывает $1028.00"
+    ]
+}
+
+→ Отправить пользователю
+
+# Пользователь тестирует
+user_retest_feedback = "Perfect! Now the total shows $1028.00. I also tested with multiple items and different prices - all working correctly."
+
+# Troubleshooter анализирует
+retest_result = {
+    "bug_fixed": True,
+    "additional_issues": [],
+    "test_passed": True
+}
+```
+
+**Этап 7: Успешное завершение**
+```python
+# Баг исправлен!
+final_state = {
+    "current_task": {
+        "id": 8,
+        "description": "Implement shopping cart functionality",
+        "status": "done",  # ← Задача завершена
+        "bug_fixed": True,
+        "iterations": [
+            {
+                "iteration": 1,
+                "strategy": "add_logs",
+                "result": "identified_root_cause",
+                "finding": "Prices are strings, not numbers"
+            },
+            {
+                "iteration": 2,
+                "strategy": "fix_directly",
+                "result": "fixed",
+                "feedback": "Total shows correct value"
+            }
+        ],
+        "total_iterations": 2,
+        "time_spent_on_bug": "25 minutes"
+    },
+    "completed_tasks": [1, 2, 3, 4, 5, 6, 7, 8],  # ← Добавлена задача 8
+    "files": [
+        # ... предыдущие файлы
+        {
+            "path": "client/src/utils/cartCalculations.js",
+            "modified": True,
+            "bug_fix": True
+        }
+    ]
+}
+
+# Git commit с информацией о баге
+git_commit_message = """
+Fix: Shopping cart total showing NaN
+
+Root cause: Prices were stored as strings instead of numbers, causing
+string concatenation instead of numeric addition.
+
+Solution: Added parseFloat() conversion in calculateTotal function with
+validation for invalid numbers.
+
+Iterations: 2
+- Iteration 1: Added debug logs to identify type issue
+- Iteration 2: Implemented fix with type conversion
+"""
+
+→ Git.commit(message=git_commit_message)
+
+# Переход к следующей задаче
+next_state.current_task_index += 1
+→ Developer для разбивки новой задачи (возврат к Pipeline 2)
+```
+
+### Особенности пайплайна
+
+**1. Iteration Counter для предотвращения бесконечных циклов**
+```python
+MAX_ITERATIONS = 3
+
+def manage_iteration_count(current_task):
+    """
+    Отслеживание количества попыток исправления бага
+    """
+    iteration_count = len(current_task.iterations)
+
+    if iteration_count >= MAX_ITERATIONS:
+        # Эскалация к ProblemSolver
+        return {
+            "action": "escalate",
+            "reason": f"Failed to fix bug after {MAX_ITERATIONS} iterations",
+            "next_agent": "ProblemSolver"
+        }
+    elif iteration_count >= 2:
+        # Предупреждение перед последней попыткой
+        return {
+            "action": "continue_with_warning",
+            "message": f"Iteration {iteration_count + 1}/{MAX_ITERATIONS} - last attempt before escalation",
+            "next_agent": "BugHunter"
+        }
+    else:
+        # Нормальная итерация
+        return {
+            "action": "continue",
+            "next_agent": "BugHunter"
+        }
+```
+
+**2. Bug Context сохраняется в state.current_iteration**
+```python
+# Контекст бага доступен на всех этапах пайплайна
+bug_context = {
+    "original_bug_report": user_feedback,
+    "qa_clarifications": user_feedback_qa,
+    "suspected_cause": "...",
+    "iteration_history": [
+        {
+            "iteration": 1,
+            "strategy": "add_logs",
+            "logs_added": [...],
+            "log_output": "...",
+            "finding": "..."
+        },
+        {
+            "iteration": 2,
+            "strategy": "fix_directly",
+            "files_modified": [...],
+            "fix_description": "...",
+            "test_result": "fixed"
+        }
+    ],
+    "current_iteration": 2,
+    "status": "fixed"
+}
+
+# Этот контекст передается между агентами
+next_state.current_task.bug_context = bug_context
+```
+
+**3. Промпты bug-hunter/* используются активно**
+```python
+# Структура промптов для BugHunter
+bug_hunter_prompts = {
+    "system.prompt": "Defines role as expert debugger and bug hunter",
+
+    "iteration.prompt": """
+    Main prompt for iterative bug fixing.
+    Inputs:
+    - Bug description
+    - Previous iteration results
+    - Available files
+    - Log outputs (if any)
+
+    Outputs:
+    - Strategy: add_logs or fix_directly
+    - Detailed plan
+    - Expected outcome
+    """,
+
+    "find_solution.prompt": """
+    Analyzes root cause and determines solution.
+    Used after logs are collected.
+
+    Inputs:
+    - Root cause analysis
+    - Log outputs
+    - Code context
+
+    Outputs:
+    - Precise fix instructions
+    - Files to modify
+    - Test verification steps
+    """,
+
+    "analyze_logs.prompt": """
+    Interprets log output from user.
+
+    Inputs:
+    - Raw log output
+    - Context of where logs were added
+    - Expected vs actual behavior
+
+    Outputs:
+    - Root cause identification
+    - Next steps (fix or more logs)
+    """
+}
+
+# Использование в коде
+if strategy == "add_logs":
+    → bug-hunter/iteration.prompt (с контекстом бага)
+elif log_output_received:
+    → bug-hunter/analyze_logs.prompt (анализ логов)
+elif ready_to_fix:
+    → bug-hunter/find_solution.prompt (создание решения)
+```
+
+**4. Умная стратегия выбора: логи vs прямое исправление**
+```python
+def choose_strategy(bug_context, confidence):
+    """
+    Определяет лучшую стратегию для текущей итерации
+    """
+    # Факторы для принятия решения
+    factors = {
+        "confidence_level": confidence,  # 0.0 - 1.0
+        "previous_failed_fixes": len([i for i in bug_context.iterations if i.result == "still_failing"]),
+        "has_log_output": bug_context.log_output is not None,
+        "complexity": estimate_bug_complexity(bug_context),
+        "affected_files_count": len(bug_context.suspected_files)
+    }
+
+    # Правила выбора
+    if factors["confidence_level"] < 0.6:
+        return "add_logs", "Low confidence - need more information"
+
+    if factors["previous_failed_fixes"] >= 1 and not factors["has_log_output"]:
+        return "add_logs", "Previous fix failed - need diagnostic logs"
+
+    if factors["complexity"] == "high" and not factors["has_log_output"]:
+        return "add_logs", "Complex bug - logs will help identify root cause"
+
+    if factors["affected_files_count"] > 3:
+        return "add_logs", "Multiple files affected - logs will pinpoint exact location"
+
+    # Высокая уверенность - можно исправлять сразу
+    return "fix_directly", f"High confidence ({factors['confidence_level']:.1f}) - root cause is clear"
+
+# Пример использования
+strategy, reason = choose_strategy(bug_context, confidence=0.45)
+# → ("add_logs", "Low confidence - need more information")
+```
+
+**5. Детальное логирование для post-mortem анализа**
+```python
+# Каждая итерация сохраняет полную информацию
+iteration_record = {
+    "iteration_number": 2,
+    "timestamp_start": "2025-11-14T10:15:00Z",
+    "timestamp_end": "2025-11-14T10:28:00Z",
+    "duration_minutes": 13,
+
+    "strategy": "fix_directly",
+    "confidence": 0.9,
+    "strategy_reason": "Root cause identified from logs",
+
+    "analysis": {
+        "root_cause": "Prices stored as strings",
+        "affected_files": ["client/src/utils/cartCalculations.js"],
+        "suspected_components": ["calculateTotal function"]
+    },
+
+    "actions_taken": [
+        {
+            "agent": "BugHunter",
+            "action": "created_fix_plan",
+            "details": "Add parseFloat conversion"
+        },
+        {
+            "agent": "CodeMonkey",
+            "action": "modified_file",
+            "file": "client/src/utils/cartCalculations.js",
+            "changes_summary": "Added type conversion and validation"
+        },
+        {
+            "agent": "Troubleshooter",
+            "action": "retest",
+            "test_result": "passed"
+        }
+    ],
+
+    "result": "fixed",
+    "user_feedback": "Perfect! Now the total shows $1028.00",
+
+    "files_modified": ["client/src/utils/cartCalculations.js"],
+    "logs_added": [],  # Логи были в iteration 1
+    "logs_removed": False  # Оставить логи или удалить после исправления
+}
+
+# Эта информация используется для:
+# - Обучения: анализ успешных стратегий
+# - Эскалации: передача контекста ProblemSolver
+# - Отчетности: показать пользователю что было сделано
+```
+
+**6. Автоматическое удаление debug логов после успешного исправления**
+```python
+def cleanup_debug_logs(task):
+    """
+    Опционально удаляет debug логи после успешного исправления бага
+    """
+    if task.status == "done" and task.bug_fixed:
+        # Проверить какие логи были добавлены
+        logs_added = []
+        for iteration in task.iterations:
+            if iteration.strategy == "add_logs":
+                logs_added.extend(iteration.logs_added_to_files)
+
+        if logs_added:
+            # Спросить пользователя
+            user_preference = ask_user("Remove debug logs that were added for bug hunting?")
+
+            if user_preference == "yes":
+                for file_path in set(logs_added):
+                    → CodeMonkey.remove_debug_logs(file_path)
+
+                # Отдельный коммит для чистки
+                → Git.commit("chore: Remove debug logs after bug fix")
+```
+
+**7. Интеграция с другими пайплайнами**
+```python
+# Pipeline 3 может быть вызван из:
+
+# 1. Pipeline 2 (Task Development) - при тестировании задачи
+if troubleshooter_result.bug_found:
+    → Pipeline 3: Bug Hunting
+
+# 2. Pipeline 1 (Project Initialization) - при первом тестировании
+if initial_testing_failed:
+    → Pipeline 3: Bug Hunting
+
+# 3. Самостоятельно - когда пользователь сообщает о баге в готовом проекте
+if user_reports_bug_in_completed_task:
+    → Pipeline 3: Bug Hunting
+
+# После завершения Pipeline 3:
+if bug_fixed:
+    → Возврат к вызывающему пайплайну (Pipeline 1 или 2)
+    → Продолжение с следующей задачей
+```
+
+---
+
