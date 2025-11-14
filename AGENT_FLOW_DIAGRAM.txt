@@ -1,0 +1,262 @@
+╔═══════════════════════════════════════════════════════════════════════════════╗
+║                    GPT PILOT AGENT PIPELINE ARCHITECTURE                      ║
+╚═══════════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         ORCHESTRATOR (Main Loop)                             │
+│                                                                               │
+│ 1. Load/Create Project        5. Create Next Agent Based on State           │
+│ 2. Check Offline Changes      6. Execute Agent (sync or parallel)           │
+│ 3. Init UI & Dependencies     7. Process Response Type                      │
+│ 4. While Project Not Done:    8. Commit State & Continue                    │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                      │
+                                      ↓
+        ┌─────────────────────────────────────────────────────────┐
+        │            STATE MANAGER (Dual State Pattern)           │
+        ├─────────────────────────────────────────────────────────┤
+        │ current_state: Immutable, committed to DB               │
+        │ next_state: Working copy for agent modifications        │
+        │                                                          │
+        │ Contains:                                                │
+        │ • Epics (Features) → Tasks → Steps → Iterations       │
+        │ • Specification (Requirements, Architecture)            │
+        │ • Files (Code with metadata)                           │
+        │ • Knowledge Base (Pages, APIs, Utilities)              │
+        └─────────────────────────────────────────────────────────┘
+                                      │
+                    ┌─────────────────┼─────────────────┐
+                    ↓                 ↓                 ↓
+    ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+    │  INITIALIZATION  │  │   PLANNING       │  │  DEVELOPMENT     │
+    │     AGENTS       │  │    AGENTS        │  │    AGENTS        │
+    ├──────────────────┤  ├──────────────────┤  ├──────────────────┤
+    │                  │  │                  │  │                  │
+    │ 1. Wizard        │  │ 4. TechLead      │  │ 5. Developer     │
+    │    └─> Setup FE  │  │    └─> Epic Plan │  │    └─> Breakdown │
+    │                  │  │    └─> Task List │  │    └─> Steps     │
+    │ 2. SpecWriter    │  │                  │  │                  │
+    │    └─> Requirements      │                  │ 6. CodeMonkey    │
+    │    └─> Refinement   │  │                  │    └─> File Code │
+    │                  │  │                  │    └─> Changes  │
+    │ 3. Architect     │  │                  │                  │
+    │    └─> Tech Stack   │  │                  │ 7. Executor      │
+    │    └─> Dependencies  │  │                  │    └─> Commands  │
+    │                  │  │                  │    └─> Run Tests │
+    └──────────────────┘  └──────────────────┘  └──────────────────┘
+                                      │
+                    ┌─────────────────┼──────────────────┐
+                    ↓                 ↓                  ↓
+    ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+    │  TESTING & DEBUG │  │  SPECIALIZED     │  │  RESPONSE TYPES  │
+    │     AGENTS       │  │    AGENTS        │  │   & TRANSITIONS  │
+    ├──────────────────┤  ├──────────────────┤  ├──────────────────┤
+    │                  │  │                  │  │                  │
+    │ 8. Troubleshooter│  │ 11. HumanInput   │  │ DONE             │
+    │    └─> Test App  │  │     └─> User Mods │  │  └─> Continue   │
+    │    └─> Feedback  │  │                  │  │                  │
+    │                  │  │ 12. ErrorHandler │  │ ERROR            │
+    │ 9. BugHunter     │  │     └─> Error Msg  │  │  └─> ErrorHandler
+    │    └─> Log Analyze   │                  │  │                  │
+    │    └─> Debug Info   │ 13. TechnicalWriter │  INPUT_REQUIRED  │
+    │                  │  │     └─> Docs    │  │  └─> HumanInput  │
+    │ 10. ProblemSolver│  │                  │  │                  │
+    │     └─> Alternatives  │ 14. Importer      │  DESCRIBE_FILES  │
+    │     └─> Solutions  │  │     └─> Import  │  │  └─> CodeMonkey │
+    │                  │  │                  │  │                  │
+    │                  │  │ 15. ExternalDocs │  │ EXIT             │
+    │                  │  │     └─> API Docs │  │  └─> Stop        │
+    │                  │  │                  │  │                  │
+    │                  │  │ 16. Frontend     │  │ ... (Other types)
+    │                  │  │     └─> Build FE │  │                  │
+    │                  │  │                  │  │                  │
+    │                  │  │ 17. TaskCompleter│  │                  │
+    │                  │  │     └─> Mark Done│  │                  │
+    └──────────────────┘  └──────────────────┘  └──────────────────┘
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                           MAIN PIPELINES                                     ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+PIPELINE 1: NEW PROJECT INITIALIZATION
+──────────────────────────────────────
+User Input
+    ↓
+Wizard (Setup Template)
+    ↓
+SpecWriter (Gather Requirements)
+    ↓
+Architect (Design Technology Stack)
+    ↓
+TechLead (Plan Epics & Tasks)
+    ↓
+Developer (Breakdown into Steps)
+    ↓
+CodeMonkey (Parallel: Code Files)
+    ↓
+Executor (Run Setup Commands)
+    ↓
+Troubleshooter (Test & Verify)
+    ↓
+[LOOP back to Developer for next task steps OR continue with next task]
+
+
+PIPELINE 2: TASK DEVELOPMENT
+──────────────────────────────
+Current Task Ready
+    ↓
+Developer (Create Step Breakdown)
+    ├─ Step 1: save_file
+    ├─ Step 2: command
+    ├─ Step 3: human_intervention
+    └─ Step N: ...
+    ↓
+[For Each Step]:
+├─ CodeMonkey (save_file) → File Code Changes
+├─ Executor (command) → Run Command
+└─ HumanInput (human_intervention) → User Action
+    ↓
+All Steps Complete
+    ↓
+TechnicalWriter (Update Documentation)
+    ↓
+TaskCompleter (Mark Task Done)
+    ↓
+TechLead (Plan Next Task)
+
+
+PIPELINE 3: BUG DETECTION & FIXING
+──────────────────────────────────
+Troubleshooter (Test & Get Feedback)
+    ↓
+User Reports Bug
+    ↓
+Create Iteration [HUNTING_FOR_BUG]
+    ↓
+BugHunter (Analyze Logs)
+    ├─ Need Debug Logs? → Developer → CodeMonkey → Executor
+    ├─ Found Problem? → Troubleshooter [FIND_SOLUTION]
+    └─ Can Fix? → Developer → CodeMonkey → Executor
+    ↓
+Troubleshooter (Test Again)
+    ↓
+[Loop Counter]:
+├─ If < 3 iterations: Try Again
+└─ If >= 3 iterations: ProblemSolver (Analyze Alternatives)
+    ↓
+[If Loop Persistent]:
+    ↓
+Pair Programming Mode (User Takes Control)
+
+
+PIPELINE 4: FEATURE REQUEST DURING ITERATION
+────────────────────────────────────────────
+Troubleshooter (User Requests Feature Change)
+    ↓
+Create Iteration [NEW_FEATURE_REQUESTED]
+    ↓
+SpecWriter (Update Specification)
+    ↓
+TechLead (Create New Epic & Tasks)
+    ↓
+[Follow Task Development Pipeline]
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                    DATA FLOW & STATE TRANSITIONS                             ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+PROMPT CONTEXT INJECTION (via Jinja2 Templates):
+──────────────────────────────────────────────
+
+Agent Templates have access to:
+  ├─ state.specification (requirements, architecture)
+  ├─ state.current_task (task description, instructions)
+  ├─ state.current_step (step details)
+  ├─ state.current_epic (feature details)
+  ├─ state.files (all project files with content)
+  ├─ state.current_iteration (bug details, feedback)
+  ├─ state.knowledge_base (pages, APIs, utilities)
+  ├─ os (Windows/macOS/Linux)
+  └─ Custom variables per agent
+
+Example CodeMonkey Template:
+  ├─ file_name: "path/to/file.js"
+  ├─ file_content: "existing code..."
+  ├─ instructions: "task instructions"
+  └─ user_feedback: "user's suggested changes"
+
+
+STATE MODIFICATIONS BY AGENT:
+────────────────────────────
+
+Developer:
+  └─ next_state.steps (add breakdown)
+  └─ next_state.current_task (update status)
+
+CodeMonkey:
+  └─ next_state.files (save/update code)
+  └─ next_state.action (record changes)
+
+Executor:
+  └─ next_state.run_command (record execution)
+  └─ next_state.action (record result)
+
+Troubleshooter:
+  └─ next_state.iterations (create/update)
+  └─ next_state.current_task.test_instructions
+
+BugHunter:
+  └─ next_state.current_iteration (update details)
+  └─ next_state.current_iteration.status (state change)
+
+
+RESPONSE TYPE ROUTING:
+────────────────────
+
+Agent Response
+    ├─ DONE → Commit State & Fetch Next Agent
+    ├─ ERROR → Create ErrorHandler
+    ├─ INPUT_REQUIRED → Create HumanInput
+    ├─ DESCRIBE_FILES → Create CodeMonkey
+    ├─ IMPORT_PROJECT → Create Importer
+    ├─ EXTERNAL_DOCS_REQUIRED → Create ExternalDocumentation
+    ├─ UPDATE_SPECIFICATION → Create SpecWriter
+    ├─ CREATE_SPECIFICATION → Create SpecWriter
+    ├─ CANCEL → Rollback & Ask User
+    └─ EXIT → Stop Orchestrator Loop
+
+
+╔═════════════════════════════════════════════════════════════════════════════╗
+║                        KEY DESIGN PATTERNS                                   ║
+╚═════════════════════════════════════════════════════════════════════════════╝
+
+1. DUAL-STATE PATTERN
+   ├─ current_state: Read-only, immutable
+   ├─ next_state: Write-enabled working copy
+   └─ commit(): Atomic state transition
+
+2. CONVERSATION-BASED LLM INTERFACE
+   ├─ AgentConvo: Builds conversation history
+   ├─ Template injection: Renders prompts with context
+   ├─ Multi-turn: Supports refinement through conversation
+   └─ Schema enforcement: JSON responses validated
+
+3. RESPONSE-DRIVEN FLOW
+   ├─ Typed responses: Structured decision making
+   ├─ Flexible routing: Based on response type
+   └─ Error handling: Graceful degradation
+
+4. MIXIN-BASED COMPOSITION
+   ├─ ChatWithBreakdownMixin: Chat + refinement
+   ├─ RelevantFilesMixin: File selection
+   ├─ FileDiffMixin: Diff handling
+   └─ IterationPromptMixin: Iteration management
+
+5. ASYNC/PARALLEL EXECUTION
+   ├─ Agent.run() is async
+   ├─ Multiple agents: asyncio.gather()
+   ├─ Currently: CodeMonkey parallelization
+   └─ Process manager: Concurrent command execution
+
