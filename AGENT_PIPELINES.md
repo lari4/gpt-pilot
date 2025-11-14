@@ -3058,3 +3058,307 @@ if bug_fixed:
 
 ---
 
+
+---
+
+## Пайплайн 4: Запрос новой фичи во время разработки (Feature Request During Development)
+
+### ASCII диаграмма
+```
+Пользователь запрашивает новую фичу во время тестирования
+            ↓
+    ┌───────────────┐
+    │Troubleshooter │  Обнаружение запроса новой фичи
+    └───────┬───────┘
+            ↓
+    Создание новой итерации [NEW_FEATURE_REQUESTED]
+            ↓
+    ┌───────────────┐
+    │  SpecWriter   │  Обновление спецификации
+    └───────┬───────┘
+            ↓
+    ┌───────────────┐
+    │   TechLead    │  Создание нового эпика и задач
+    └───────┬───────┘
+            ↓
+    [Следовать Pipeline 2: Task Development]
+            ↓
+    Новая фича интегрирована в приложение
+```
+
+### Описание
+
+Этот пайплайн активируется когда пользователь запрашивает новую функциональность во время тестирования или итерации проекта. Отличается от обычного bug fixing тем, что требует обновления спецификации и создания новых эпиков.
+
+**Триггеры:**
+- Пользователь просит добавить новую фичу во время тестирования
+- Изменение требований к существующей функциональности
+- Запрос дополнительной интеграции или API
+
+### Этапы
+
+#### 4.1. Troubleshooter - Обнаружение запроса фичи
+
+**Назначение:** Определяет, является ли feedback пользователя запросом на новую фичу или это баг.
+
+**Используемые промпты:**
+- `troubleshooter/iteration.prompt` - Анализирует feedback
+
+**Входные данные:**
+- `user_feedback` - feedback от пользователя во время тестирования
+- `state.current_task` - текущая задача
+
+**Критерии определения:**
+- Запрос функциональности, которой нет в спецификации
+- Изменение бизнес-логики
+- Добавление новых интеграций
+
+**Выходные данные:**
+```python
+next_state.current_iteration = {
+    "status": "NEW_FEATURE_REQUESTED",
+    "user_request": "Add email notifications for new orders",
+    "feature_scope": "New feature - not in original spec"
+}
+```
+
+#### 4.2. SpecWriter - Обновление спецификации
+
+**Назначение:** Добавляет описание новой фичи в существующую спецификацию проекта.
+
+**Используемые промпты:**
+- `spec-writer/system.prompt`
+- `spec-writer/add_new_feature.prompt` - Интегрирует новую фичу в спецификацию
+
+**Входные данные:**
+- `state.specification.description` - текущая спецификация
+- `feature_description` - описание новой фичи от пользователя
+
+**Процесс:**
+1. Анализирует текущую спецификацию
+2. Определяет как новая фича вписывается в архитектуру
+3. Обновляет спецификацию с новой фичей
+4. Сохраняет всю оригинальную информацию
+
+**Выходные данные:**
+```python
+next_state.specification.description = """
+[Оригинальная спецификация...]
+
+New Feature: Email Notifications
+- Send email to admin when new order is placed
+- Include order details and customer information
+- Use SendGrid API for email delivery
+- Add notification preferences to user settings
+"""
+```
+
+**Передача данных:**
+```python
+next_state.specification.description
++ feature_description
+→ TechLead
+```
+
+#### 4.3. TechLead - Планирование нового эпика
+
+**Назначение:** Создаёт новый эпик для новой фичи и разбивает его на задачи.
+
+**Используемые промпты:**
+- `tech-lead/system.prompt`
+- `tech-lead/plan.prompt` - Планирование с task_type='feature'
+- `tech-lead/epic_breakdown.prompt` - Разбивка эпика на задачи
+
+**Входные данные:**
+- `state.specification.description` - обновлённая спецификация
+- `state.epics` - существующие эпики
+- `task_type` = 'feature'
+- `epic.description` - описание новой фичи
+- `epic.complexity` - сложность фичи
+
+**Процесс:**
+1. Создаёт новый эпик для фичи
+2. Определяет зависимости от существующего кода
+3. Разбивает на минимальные тестируемые задачи
+4. Учитывает существующую архитектуру
+
+**Выходные данные:**
+```python
+new_epic = {
+    "id": 4,
+    "name": "Email Notifications",
+    "description": "Implement email notifications for orders",
+    "complexity": "moderate",
+    "tasks": [
+        {
+            "id": 1,
+            "description": "Integrate SendGrid API and create email service",
+            "status": "todo"
+        },
+        {
+            "id": 2,
+            "description": "Add email notification on new order creation",
+            "status": "todo"
+        },
+        {
+            "id": 3,
+            "description": "Implement notification preferences in user settings",
+            "status": "todo"
+        }
+    ]
+}
+
+next_state.epics.append(new_epic)
+next_state.current_epic = new_epic
+next_state.current_task = new_epic.tasks[0]
+```
+
+**Передача данных:**
+```python
+next_state.current_task
++ next_state.specification (обновлённая)
++ next_state.files (существующий код)
+→ Developer (Pipeline 2)
+```
+
+#### 4.4. Выполнение задач новой фичи
+
+После планирования, система переходит к **Pipeline 2: Task Development** для реализации каждой задачи нового эпика:
+
+1. **Developer** → разбивает задачу на шаги
+2. **CodeMonkey** → реализует изменения
+3. **Executor** → выполняет команды
+4. **Troubleshooter** → тестирует
+
+### Отличия от других пайплайнов
+
+| Аспект | Pipeline 1 | Pipeline 2 | Pipeline 3 | Pipeline 4 |
+|--------|-----------|-----------|-----------|-----------|
+| **Точка входа** | Новый проект | Готовая задача | Найден баг | Запрос фичи |
+| **Spec Writer** | Да (создание) | Нет | Нет | Да (обновление) |
+| **TechLead** | Да (все эпики) | Нет | Нет | Да (новый эпик) |
+| **Изменение spec** | Создание | - | - | Дополнение |
+| **Контекст** | Пустой проект | Рабочий проект | Рабочий проект | Рабочий проект |
+
+### Пример потока данных
+
+**Сценарий:** Пользователь запрашивает добавление экспорта данных в CSV
+
+**Шаг 1: Troubleshooter определяет новую фичу**
+```python
+# Во время тестирования Task #5
+user_feedback = "Can you add ability to export all orders to CSV file?"
+
+# Troubleshooter анализирует
+analysis = {
+    "type": "NEW_FEATURE_REQUEST",
+    "reason": "CSV export functionality not in original specification",
+    "scope": "Requires backend endpoint + frontend UI"
+}
+
+# Создаётся итерация
+state.current_iteration = {
+    "status": "NEW_FEATURE_REQUESTED",
+    "description": "Add CSV export for orders",
+    "original_task": "Task #5: Order management UI"
+}
+```
+
+**Шаг 2: SpecWriter обновляет спецификацию**
+```python
+# Входные данные
+original_spec = """
+Order Management:
+- View all orders
+- Filter by status
+- View order details
+"""
+
+feature_request = "Add ability to export all orders to CSV file with filtering support"
+
+# SpecWriter добавляет
+updated_spec = """
+Order Management:
+- View all orders
+- Filter by status
+- View order details
+- **NEW: Export orders to CSV file**
+  - Support current filters (date range, status)
+  - Include all order fields (id, customer, items, total, date)
+  - Download as orders_YYYY-MM-DD.csv
+"""
+
+next_state.specification.description = updated_spec
+```
+
+**Шаг 3: TechLead создаёт новый эпик**
+```python
+# TechLead с task_type='feature'
+new_epic = {
+    "id": 6,
+    "name": "CSV Export Functionality",
+    "description": "Add ability to export filtered orders to CSV file",
+    "complexity": "simple",
+    "tasks": [
+        {
+            "id": 1,
+            "description": "Create backend endpoint GET /api/orders/export with CSV generation",
+            "related_api_endpoints": ["/api/orders/export"]
+        },
+        {
+            "id": 2,
+            "description": "Add Export button to orders page with download functionality",
+            "related_api_endpoints": ["/api/orders/export"]
+        }
+    ]
+}
+
+# Переход к Pipeline 2 для каждой задачи
+current_task = new_epic.tasks[0]
+```
+
+**Шаг 4: Выполнение через Pipeline 2**
+
+Задача 1: Backend endpoint
+```python
+# Developer создаёт шаги
+steps = [
+    {"type": "command", "command": "npm install csv-writer"},
+    {"type": "save_file", "path": "server/services/exportService.js"},
+    {"type": "save_file", "path": "server/routes/orders.js"}  # добавить /export route
+]
+
+# CodeMonkey реализует файлы (параллельно)
+# Executor выполняет npm install
+# Troubleshooter тестирует endpoint
+```
+
+Задача 2: Frontend UI
+```python
+# Developer создаёт шаги
+steps = [
+    {"type": "save_file", "path": "client/src/pages/Orders.jsx"},  # добавить кнопку Export
+    {"type": "save_file", "path": "client/src/api/orders.ts"}  # добавить exportOrders()
+]
+
+# CodeMonkey реализует
+# Troubleshooter тестирует с реальным скачиванием файла
+```
+
+**Результат:**
+- Новая фича добавлена в спецификацию
+- Создан и выполнен новый эпик
+- Фича интегрирована с существующим кодом
+- Приложение протестировано с новой функциональностью
+
+### Особенности пайплайна
+
+1. **Сохранение контекста:** Вся информация из оригинальной спецификации сохраняется
+2. **Интеграция:** Новая фича учитывает существующую архитектуру и код
+3. **Минимальные изменения:** Только необходимые изменения для новой фичи
+4. **Тестирование:** Полное тестирование интеграции с существующим функционалом
+5. **Документация:** README обновляется автоматически после добавления фичи
+
+---
+
+**Конец документации пайплайнов.**
